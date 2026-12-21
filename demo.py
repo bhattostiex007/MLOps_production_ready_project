@@ -30,19 +30,43 @@
 # logging.warning("This is a warning message")
 # logging.error("This is an error message")
 
-from us_visa.exception import USvisaException
-from us_visa.logger import logging
+# from us_visa.exception import USvisaException
+# from us_visa.logger import logging
 
 
-def test_exception():
-    try:
-        return 10 / 0
-    except ZeroDivisionError as e:
-        raise USvisaException(e) from e
+# def test_exception():
+#     try:
+#         return 10 / 0
+#     except ZeroDivisionError as e:
+#         raise USvisaException(e) from e
 
 
-if __name__ == "__main__":
-    try:
-        test_exception()
-    except USvisaException as e:
-        logging.error("%s", e)
+# if __name__ == "__main__":
+#     try:
+#         test_exception()
+#     except USvisaException as e:
+#         logging.error("%s", e)
+
+
+from us_visa.utils.main_utils import (
+    read_yaml_file,
+    write_yaml_file,
+    save_object,
+    load_object
+)
+
+data = {
+    "project": "US Visa Prediction",
+    "database": "US_VISA",
+    "collection": "visa_data"
+}
+
+# Test YAML operations
+write_yaml_file("test/config.yaml", data, replace=True)
+
+print(read_yaml_file("test/config.yaml"))
+
+# Test object serialization
+save_object("test/data.pkl", data)
+
+print(load_object("test/data.pkl"))
