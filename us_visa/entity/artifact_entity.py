@@ -8,6 +8,15 @@ class DataIngestionArtifact:
 
 
 
+@dataclass(frozen=True)
+class DataDriftArtifact:
+    drift_detected: bool
+    drifted_columns: tuple[str, ...]
+    drift_share: float
+    drift_report_file_path: str
+    html_report_file_path: str
+
+
 @dataclass
 class DataValidationArtifact:
     validation_status:bool

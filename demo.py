@@ -1,89 +1,39 @@
-# import os
-# import certifi
-# from dotenv import load_dotenv
-# from pymongo import MongoClient
+import argparse
+from pathlib import Path
 
-# load_dotenv()
+from dotenv import load_dotenv
 
-# mongodb_url = os.getenv("MONGODB_URL")
-
-# if not mongodb_url:
-#     raise ValueError("MONGODB_URL is missing")
-
-# try:
-#     with MongoClient(
-#         mongodb_url,
-#         tlsCAFile=certifi.where(),
-#         serverSelectionTimeoutMS=10000
-#     ) as client:
-
-#         client.admin.command("ping")
-
-#         print("Successfully connected to MongoDB Atlas!")
-
-# except Exception as e:
-#     print("Connection failed:", type(e).__name__)
-
-# from us_visa.logger import logging
-
-# logging.info("Logging system started successfully")
-# logging.warning("This is a warning message")
-# logging.error("This is an error message")
-
-# from us_visa.exception import USvisaException
-# from us_visa.logger import logging
+from us_visa.components.data_drift import DataDrift
+from us_visa.pipeline.training_pipeline import TrainPipeline
 
 
-# def test_exception():
-#     try:
-#         return 10 / 0
-#     except ZeroDivisionError as e:
-#         raise USvisaException(e) from e
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Ingest visa cases or compare local snapshots.")
+    parser.add_argument("--reference", type=Path, help="Baseline CSV for feature drift")
+    parser.add_argument("--current", type=Path, help="Use a local CSV instead of reading MongoDB")
+    args = parser.parse_args(argv)
+    if args.current and not args.reference:
+        parser.error("--current requires --reference")
+    for path in (args.reference, args.current):
+        if path and not path.is_file():
+            parser.error(f"CSV file not found: {path}")
 
+    if args.current:
+        drift = DataDrift().run(args.reference, args.current)
+    else:
+        load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
+        pipeline = TrainPipeline()
+        artifact = pipeline.run_pipeline(reference_path=args.reference)
+        print("Data ingestion completed successfully!")
+        print(artifact)
+        drift = pipeline.data_drift_artifact
 
-# if __name__ == "__main__":
-#     try:
-#         test_exception()
-#     except USvisaException as e:
-#         logging.error("%s", e)
-
-
-# from us_visa.utils.main_utils import (
-#     read_yaml_file,
-#     write_yaml_file,
-#     save_object,
-#     load_object
-# )
-
-# data = {
-#     "project": "US Visa Prediction",
-#     "database": "US_VISA",
-#     "collection": "visa_data"
-# }
-
-# # Test YAML operations
-# write_yaml_file("test/config.yaml", data, replace=True)
-
-# print(read_yaml_file("test/config.yaml"))
-
-# # Test object serialization
-# save_object("test/data.pkl", data)
-
-# print(load_object("test/data.pkl"))
-
-# import os
-# mongo_db_url = os.getenv('MONGODB_URL')
-# print(mongo_db_url)
-
-from us_visa.pipline.training_pipeline import TrainPipeline
+    if drift is not None:
+        print(f"Dataset drift detected: {drift.drift_detected} ({drift.drift_share:.1%} of features)")
+        print("Drifted features:", ", ".join(drift.drifted_columns) or "none")
+        print("YAML summary:", drift.drift_report_file_path)
+        print("HTML report:", drift.html_report_file_path)
 
 
 if __name__ == "__main__":
-
-    pipeline = TrainPipeline()
-
-    artifact = pipeline.run_pipeline()
-
-    print("Data ingestion completed successfully!")
-
-    print(artifact)
+    main()

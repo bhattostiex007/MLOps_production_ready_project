@@ -1,111 +1,84 @@
-import os
 import sys
+from pathlib import Path
 
-from pandas import DataFrame
+from pandas import DataFrame, to_numeric
 from sklearn.model_selection import train_test_split
 
-from us_visa.entity.config_entity import DataIngestionConfig
+from us_visa.constants import TARGET_COLUMN
+from us_visa.data_access.usvisa_data import USvisaData
 from us_visa.entity.artifact_entity import DataIngestionArtifact
+from us_visa.entity.config_entity import DataIngestionConfig
 from us_visa.exception import USvisaException
 from us_visa.logger import logging
-from us_visa.data_access.usvisa_data import USvisaData
-
 
 
 class DataIngestion:
-    def __init__(self,data_ingestion_config:DataIngestionConfig=DataIngestionConfig()):
-        """
-        :param data_ingestion_config: configuration for data ingestion
-        """
-        try:
-            self.data_ingestion_config = data_ingestion_config
-        except Exception as e:
-            raise USvisaException(e,sys)
-        
+    def __init__(self, data_ingestion_config: DataIngestionConfig | None = None):
+        self.data_ingestion_config = data_ingestion_config or DataIngestionConfig()
 
-    
-    def export_data_into_feature_store(self)->DataFrame:
-        """
-        Method Name :   export_data_into_feature_store
-        Description :   This method exports data from mongodb to csv file
-        
-        Output      :   data is returned as artifact of data ingestion components
-        On Failure  :   Write an exception log and then raise an exception
-        """
+    @staticmethod
+    def _write_csv(data: DataFrame, file_path: str) -> None:
+        path = Path(file_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data.to_csv(path, index=False)
+        logging.info("Saved %d rows to %s", len(data), path)
+
+    def export_data_into_feature_store(self) -> DataFrame:
+        """Export a snapshot and keep questionable employee counts for review."""
+        config = self.data_ingestion_config
         try:
-            logging.info(f"Exporting data from mongodb")
-            usvisa_data = USvisaData()
-            dataframe = usvisa_data.export_collection_as_dataframe(collection_name=
-                                                                   self.data_ingestion_config.collection_name)
-            logging.info(f"Shape of dataframe: {dataframe.shape}")
-            feature_store_file_path  = self.data_ingestion_config.feature_store_file_path
-            dir_path = os.path.dirname(feature_store_file_path)
-            os.makedirs(dir_path,exist_ok=True)
-            logging.info(f"Saving exported data into feature store file path: {feature_store_file_path}")
-            dataframe.to_csv(feature_store_file_path,index=False,header=True)
+            dataframe = USvisaData().export_collection_as_dataframe(
+                collection_name=config.collection_name
+            )
+            if dataframe.empty:
+                raise ValueError(f"No records returned from collection {config.collection_name}")
+
+            if "no_of_employees" in dataframe:
+                employees = to_numeric(dataframe["no_of_employees"], errors="coerce")
+                negative_count = int(employees.lt(0).sum())
+                if negative_count:
+                    logging.warning(
+                        "Found %d negative employee counts. Retaining all rows for validation.",
+                        negative_count,
+                    )
+
+            self._write_csv(dataframe, config.feature_store_file_path)
             return dataframe
-
-        except Exception as e:
-            raise USvisaException(e,sys)
-        
-
-    def split_data_as_train_test(self,dataframe: DataFrame) ->None:
-        """
-        Method Name :   split_data_as_train_test
-        Description :   This method splits the dataframe into train set and test set based on split ratio 
-        
-        Output      :   Folder is created in s3 bucket
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        logging.info("Entered split_data_as_train_test method of Data_Ingestion class")
-
-        try:
-            train_set, test_set = train_test_split(dataframe, test_size=self.data_ingestion_config.train_test_split_ratio)
-            logging.info("Performed train test split on the dataframe")
-            logging.info(
-                "Exited split_data_as_train_test method of Data_Ingestion class"
-            )
-            dir_path = os.path.dirname(self.data_ingestion_config.training_file_path)
-            os.makedirs(dir_path,exist_ok=True)
-            
-            logging.info(f"Exporting train and test file path.")
-            train_set.to_csv(self.data_ingestion_config.training_file_path,index=False,header=True)
-            test_set.to_csv(self.data_ingestion_config.testing_file_path,index=False,header=True)
-
-            logging.info(f"Exported train and test file path.")
+        except USvisaException:
+            raise
         except Exception as e:
             raise USvisaException(e, sys) from e
-        
 
-
-    
-    def initiate_data_ingestion(self) ->DataIngestionArtifact:
-        """
-        Method Name :   initiate_data_ingestion
-        Description :   This method initiates the data ingestion components of training pipeline 
-        
-        Output      :   train set and test set are returned as the artifacts of data ingestion components
-        On Failure  :   Write an exception log and then raise an exception
-        """
-        logging.info("Entered initiate_data_ingestion method of Data_Ingestion class")
-
+    def split_data_as_train_test(self, dataframe: DataFrame) -> None:
+        """Create a repeatable, stratified split with one row per case."""
+        config = self.data_ingestion_config
         try:
-            dataframe = self.export_data_into_feature_store()
+            missing = {"case_id", TARGET_COLUMN}.difference(dataframe.columns)
+            if missing:
+                raise ValueError(f"Missing split columns: {sorted(missing)}")
+            if dataframe["case_id"].isna().any() or not dataframe["case_id"].is_unique:
+                raise ValueError("Each row must have a unique, non-null case_id to prevent split overlap.")
+            if dataframe[TARGET_COLUMN].isna().any():
+                raise ValueError(f"Cannot stratify rows with missing {TARGET_COLUMN}.")
 
-            logging.info("Got the data from mongodb")
-
-            self.split_data_as_train_test(dataframe)
-
-            logging.info("Performed train test split on the dataset")
-
-            logging.info(
-                "Exited initiate_data_ingestion method of Data_Ingestion class"
+            # MongoDB can return the same cases in a different order on each run.
+            ordered = dataframe.sort_values("case_id")
+            train_set, test_set = train_test_split(
+                ordered,
+                test_size=config.train_test_split_ratio,
+                random_state=config.random_state,
+                stratify=ordered[TARGET_COLUMN],
             )
-
-            data_ingestion_artifact = DataIngestionArtifact(trained_file_path=self.data_ingestion_config.training_file_path,
-            test_file_path=self.data_ingestion_config.testing_file_path)
-            
-            logging.info(f"Data ingestion artifact: {data_ingestion_artifact}")
-            return data_ingestion_artifact
+            self._write_csv(train_set, config.training_file_path)
+            self._write_csv(test_set, config.testing_file_path)
         except Exception as e:
             raise USvisaException(e, sys) from e
+
+    def initiate_data_ingestion(self) -> DataIngestionArtifact:
+        """Return both paths only after the snapshot and splits have been written."""
+        dataframe = self.export_data_into_feature_store()
+        self.split_data_as_train_test(dataframe)
+        return DataIngestionArtifact(
+            trained_file_path=self.data_ingestion_config.training_file_path,
+            test_file_path=self.data_ingestion_config.testing_file_path,
+        )

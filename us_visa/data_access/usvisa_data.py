@@ -1,42 +1,29 @@
-from us_visa.configuration.mongo_db_connection import MongoDBClient
-from us_visa.constants import DATABASE_NAME
-from us_visa.exception import USvisaException
-import pandas as pd
 import sys
-from typing import Optional
-import numpy as np
 
+import pandas as pd
+
+from us_visa.configuration.mongo_db_connection import MongoDBClient
+from us_visa.exception import USvisaException
+from us_visa.logger import logging
 
 
 class USvisaData:
-    """
-    This class help to export entire mongo db record as pandas dataframe
-    """
+    """Read case records from the configured MongoDB database."""
 
     def __init__(self):
-        """
-        """
-        try:
-            self.mongo_client = MongoDBClient(database_name=DATABASE_NAME)
-        except Exception as e:
-            raise USvisaException(e,sys)
-        
+        self.mongo_client = MongoDBClient()
 
-    def export_collection_as_dataframe(self,collection_name:str,database_name:Optional[str]=None)->pd.DataFrame:
+    def export_collection_as_dataframe(
+        self, collection_name: str, database_name: str | None = None
+    ) -> pd.DataFrame:
+        """Return all documents without the MongoDB identifier."""
         try:
-            """
-            export entire collectin as dataframe:
-            return pd.DataFrame of collection
-            """
-            if database_name is None:
-                collection = self.mongo_client.database[collection_name]
-            else:
-                collection = self.mongo_client[database_name][collection_name]
-
-            df = pd.DataFrame(list(collection.find()))
-            if "_id" in df.columns.to_list():
-                df = df.drop(columns=["_id"], errors="ignore")
-            df.replace({"na":np.nan},inplace=True)
-            return df
+            database = self.mongo_client.database
+            if database_name is not None:
+                database = self.mongo_client.client[database_name]
+            df = pd.DataFrame(list(database[collection_name].find()))
+            logging.info("Read %d documents from MongoDB collection %s", len(df), collection_name)
+            df = df.drop(columns=["_id"], errors="ignore")
+            return df.mask(df.eq("na")).infer_objects(copy=False)
         except Exception as e:
-            raise USvisaException(e,sys)
+            raise USvisaException(e, sys) from e

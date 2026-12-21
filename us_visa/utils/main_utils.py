@@ -1,5 +1,7 @@
 import os
 import sys
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import dill
@@ -21,13 +23,19 @@ def read_yaml_file(file_path: str) -> dict:
 
 
 def write_yaml_file(file_path: str, content: object, replace: bool = False) -> None:
+    """Write YAML atomically. The replace argument is retained for existing callers."""
     try:
-        if replace:
-            if os.path.exists(file_path):
-                os.remove(file_path)
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        with open(file_path, "w") as file:
-            yaml.dump(content, file)
+        path = Path(file_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+                temp_path = Path(file.name)
+                yaml.safe_dump(content, file)
+            os.replace(temp_path, path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
     except Exception as e:
         raise USvisaException(e, sys) from e
     
@@ -58,8 +66,7 @@ def save_numpy_array_data(file_path: str, array: np.array):
     array: np.array data to save
     """
     try:
-        dir_path = os.path.dirname(file_path)
-        os.makedirs(dir_path, exist_ok=True)
+        Path(file_path).parent.mkdir(parents=True, exist_ok=True)
         with open(file_path, 'wb') as file_obj:
             np.save(file_obj, array)
     except Exception as e:
@@ -87,7 +94,7 @@ def save_object(file_path: str, obj: object) -> None:
     logging.info("Entered the save_object method of utils")
 
     try:
-        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        Path(file_path).parent.mkdir(parents=True, exist_ok=True)
         with open(file_path, "wb") as file_obj:
             dill.dump(obj, file_obj)
 

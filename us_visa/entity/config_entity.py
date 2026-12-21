@@ -1,66 +1,107 @@
 import os
-from us_visa.constants import *
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from uuid import uuid4
 
-TIMESTAMP: str = datetime.now().strftime("%m_%d_%Y_%H_%M_%S")
+from us_visa.constants import *
+
+
+def _run_timestamp() -> str:
+    # A suffix distinguishes concurrent starts even on a low-resolution clock.
+    return f"{datetime.now():%m_%d_%Y_%H_%M_%S}_{uuid4().hex[:8]}"
 
 
 @dataclass
 class TrainingPipelineConfig:
     pipeline_name: str = PIPELINE_NAME
-    artifact_dir: str = os.path.join(ARTIFACT_DIR, TIMESTAMP)
-    timestamp: str = TIMESTAMP
+    artifact_dir: str = ""
+    timestamp: str = field(default_factory=_run_timestamp)
 
-
-training_pipeline_config: TrainingPipelineConfig = TrainingPipelineConfig()
-
+    def __post_init__(self):
+        if not self.artifact_dir:
+            self.artifact_dir = os.path.join(ARTIFACT_DIR, self.timestamp)
 
 
 @dataclass
 class DataIngestionConfig:
-    data_ingestion_dir: str = os.path.join(training_pipeline_config.artifact_dir, DATA_INGESTION_DIR_NAME)
-    feature_store_file_path: str = os.path.join(data_ingestion_dir, DATA_INGESTION_FEATURE_STORE_DIR, FILE_NAME)
-    training_file_path: str = os.path.join(data_ingestion_dir, DATA_INGESTION_INGESTED_DIR, TRAIN_FILE_NAME)
-    testing_file_path: str = os.path.join(data_ingestion_dir, DATA_INGESTION_INGESTED_DIR, TEST_FILE_NAME)
+    data_ingestion_dir: str = ""
+    feature_store_file_path: str = ""
+    training_file_path: str = ""
+    testing_file_path: str = ""
     train_test_split_ratio: float = DATA_INGESTION_TRAIN_TEST_SPLIT_RATIO
-    collection_name:str = DATA_INGESTION_COLLECTION_NAME
+    collection_name: str = DATA_INGESTION_COLLECTION_NAME
+    random_state: int = DATA_INGESTION_RANDOM_STATE
+    training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
 
+    def __post_init__(self):
+        if not self.data_ingestion_dir:
+            self.data_ingestion_dir = os.path.join(
+                self.training_pipeline_config.artifact_dir, DATA_INGESTION_DIR_NAME
+            )
+        if not self.feature_store_file_path:
+            self.feature_store_file_path = os.path.join(
+                self.data_ingestion_dir, DATA_INGESTION_FEATURE_STORE_DIR, FILE_NAME
+            )
+        ingested = os.path.join(self.data_ingestion_dir, DATA_INGESTION_INGESTED_DIR)
+        if not self.training_file_path:
+            self.training_file_path = os.path.join(ingested, TRAIN_FILE_NAME)
+        if not self.testing_file_path:
+            self.testing_file_path = os.path.join(ingested, TEST_FILE_NAME)
 
 
 @dataclass
 class DataValidationConfig:
-    data_validation_dir: str = os.path.join(training_pipeline_config.artifact_dir, DATA_VALIDATION_DIR_NAME)
-    drift_report_file_path: str = os.path.join(data_validation_dir, DATA_VALIDATION_DRIFT_REPORT_DIR,
-                                               DATA_VALIDATION_DRIFT_REPORT_FILE_NAME)
-    
+    training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    drift_share_threshold: float = DRIFT_SHARE_THRESHOLD
+    data_validation_dir: str = field(init=False)
+    drift_report_file_path: str = field(init=False)
 
-
-
+    def __post_init__(self):
+        if not 0 < self.drift_share_threshold <= 1:
+            raise ValueError("drift_share_threshold must be greater than 0 and at most 1.")
+        self.data_validation_dir = os.path.join(
+            self.training_pipeline_config.artifact_dir, DATA_VALIDATION_DIR_NAME
+        )
+        self.drift_report_file_path = os.path.join(
+            self.data_validation_dir, DATA_VALIDATION_DRIFT_REPORT_DIR, DATA_VALIDATION_DRIFT_REPORT_FILE_NAME
+        )
 
 
 @dataclass
 class DataTransformationConfig:
-    data_transformation_dir: str = os.path.join(training_pipeline_config.artifact_dir, DATA_TRANSFORMATION_DIR_NAME)
-    transformed_train_file_path: str = os.path.join(data_transformation_dir, DATA_TRANSFORMATION_TRANSFORMED_DATA_DIR,
-                                                    TRAIN_FILE_NAME.replace("csv", "npy"))
-    transformed_test_file_path: str = os.path.join(data_transformation_dir, DATA_TRANSFORMATION_TRANSFORMED_DATA_DIR,
-                                                   TEST_FILE_NAME.replace("csv", "npy"))
-    transformed_object_file_path: str = os.path.join(data_transformation_dir,
-                                                     DATA_TRANSFORMATION_TRANSFORMED_OBJECT_DIR,
-                                                     PREPROCSSING_OBJECT_FILE_NAME)
-    
+    training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    data_transformation_dir: str = field(init=False)
+    transformed_train_file_path: str = field(init=False)
+    transformed_test_file_path: str = field(init=False)
+    transformed_object_file_path: str = field(init=False)
 
+    def __post_init__(self):
+        self.data_transformation_dir = os.path.join(
+            self.training_pipeline_config.artifact_dir, DATA_TRANSFORMATION_DIR_NAME
+        )
+        transformed = os.path.join(self.data_transformation_dir, DATA_TRANSFORMATION_TRANSFORMED_DATA_DIR)
+        self.transformed_train_file_path = os.path.join(transformed, TRAIN_FILE_NAME.replace(".csv", ".npy"))
+        self.transformed_test_file_path = os.path.join(transformed, TEST_FILE_NAME.replace(".csv", ".npy"))
+        self.transformed_object_file_path = os.path.join(
+            self.data_transformation_dir, DATA_TRANSFORMATION_TRANSFORMED_OBJECT_DIR, PREPROCSSING_OBJECT_FILE_NAME
+        )
 
 
 @dataclass
 class ModelTrainerConfig:
-    model_trainer_dir: str = os.path.join(training_pipeline_config.artifact_dir, MODEL_TRAINER_DIR_NAME)
-    trained_model_file_path: str = os.path.join(model_trainer_dir, MODEL_TRAINER_TRAINED_MODEL_DIR, MODEL_FILE_NAME)
+    training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    model_trainer_dir: str = field(init=False)
+    trained_model_file_path: str = field(init=False)
     expected_accuracy: float = MODEL_TRAINER_EXPECTED_SCORE
     model_config_file_path: str = MODEL_TRAINER_MODEL_CONFIG_FILE_PATH
 
-
+    def __post_init__(self):
+        self.model_trainer_dir = os.path.join(
+            self.training_pipeline_config.artifact_dir, MODEL_TRAINER_DIR_NAME
+        )
+        self.trained_model_file_path = os.path.join(
+            self.model_trainer_dir, MODEL_TRAINER_TRAINED_MODEL_DIR, MODEL_FILE_NAME
+        )
 
 
 @dataclass
@@ -83,11 +124,3 @@ class ModelPusherConfig:
 class USvisaPredictorConfig:
     model_file_path: str = MODEL_FILE_NAME
     model_bucket_name: str = MODEL_BUCKET_NAME
-
-
-
-
-
-    
-
-
