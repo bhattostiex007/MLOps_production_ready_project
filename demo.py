@@ -48,25 +48,42 @@
 #         logging.error("%s", e)
 
 
-from us_visa.utils.main_utils import (
-    read_yaml_file,
-    write_yaml_file,
-    save_object,
-    load_object
-)
+# from us_visa.utils.main_utils import (
+#     read_yaml_file,
+#     write_yaml_file,
+#     save_object,
+#     load_object
+# )
 
-data = {
-    "project": "US Visa Prediction",
-    "database": "US_VISA",
-    "collection": "visa_data"
-}
+# data = {
+#     "project": "US Visa Prediction",
+#     "database": "US_VISA",
+#     "collection": "visa_data"
+# }
 
-# Test YAML operations
-write_yaml_file("test/config.yaml", data, replace=True)
+# # Test YAML operations
+# write_yaml_file("test/config.yaml", data, replace=True)
 
-print(read_yaml_file("test/config.yaml"))
+# print(read_yaml_file("test/config.yaml"))
 
-# Test object serialization
-save_object("test/data.pkl", data)
+# # Test object serialization
+# save_object("test/data.pkl", data)
 
-print(load_object("test/data.pkl"))
+# print(load_object("test/data.pkl"))
+
+# import os
+# mongo_db_url = os.getenv('MONGODB_URL')
+# print(mongo_db_url)
+
+from us_visa.pipline.training_pipeline import TrainPipeline
+
+
+if __name__ == "__main__":
+
+    pipeline = TrainPipeline()
+
+    artifact = pipeline.run_pipeline()
+
+    print("Data ingestion completed successfully!")
+
+    print(artifact)
