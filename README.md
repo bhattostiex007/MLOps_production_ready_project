@@ -1,6 +1,6 @@
 # US visa case prediction
 
-The Python pipeline ingests case records from MongoDB and writes local CSVs. The notebooks explore the data and compare classifiers for the `Certified` and `Denied` outcomes. Full data validation, model training, evaluation, deployment and prediction are still pending in the application.
+The Python pipeline ingests visa cases from MongoDB, checks the data against `config/schema.yaml` and runs feature drift detection with Evidently 0.2.8. It writes validated splits and a YAML report for each successful run. Model training and evaluation currently live in the notebooks.
 
 ## Set up the project
 
@@ -21,9 +21,17 @@ The requirements file includes the editable installation of `us_visa`. Import th
 python -m unittest discover -s test -v
 ```
 
-The tests use a simulated MongoDB client and temporary files to check ingestion, reproducible splits, package setup and file handling. They require no credentials.
+The tests use temporary files and a simulated MongoDB source. They exercise ingestion, schema errors, invalid rows, real Evidently comparisons, pipeline failures and file handling. They require no credentials.
 
-## Run ingestion with MongoDB
+## Run ingestion and validation locally
+
+For a local run with the included dataset, use the same Python environment as the project. This command skips MongoDB and `.env`, then runs the same split, validation and drift checks.
+
+```powershell
+python demo.py --csv Notebooks/Visadataset.csv
+```
+
+## Run ingestion and validation with MongoDB
 
 1. Give the client read access to the `visa_data` collection in the `US_VISA` database.
 2. Set `MONGODB_URL` in your shell or add a file named `.env` beside `demo.py`. Replace the placeholder below with your MongoDB connection string. Keep the file out of version control.
@@ -40,19 +48,50 @@ The tests use a simulated MongoDB client and temporary files to check ingestion,
 
 `demo.py` loads the local `.env` and preserves any value already set in the shell. If you call `TrainPipeline` directly, set the environment variable before starting the pipeline.
 
+If MongoDB reports `TLSV1_ALERT_INTERNAL_ERROR`, check the cluster status and verify that the network's current public IP is in the [Atlas project IP access list](https://www.mongodb.com/docs/atlas/security/ip-access-list/). A VPN or firewall may also affect this connection. Keep TLS certificate verification enabled. MongoDB errors stop the run without switching to a local CSV.
+
+## Output files
+
 Every run creates its own directory under `artifact/` with a timestamp and a unique suffix.
 
 ```text
-artifact/<run>/data_ingestion/
-├── feature_store/usvisa.csv
-└── ingested/
-    ├── train.csv
-    └── test.csv
+artifact/<run>/
+├── data_ingestion/
+│   ├── feature_store/usvisa.csv
+│   └── ingested/
+│       ├── train.csv
+│       └── test.csv
+└── data_validation/
+    ├── valid/
+    │   ├── train.csv
+    │   └── test.csv
+    ├── invalid/
+    │   ├── train.csv
+    │   └── test.csv
+    └── drift_report/report.yaml
 ```
 
 The export removes MongoDB's `_id` and treats the string `na` as missing. An empty collection stops ingestion. A missing or duplicate `case_id` or a missing `case_status` stops the split so the two sets cannot share a case. The pipeline warns about negative employee counts and retains those rows for review.
 
 The split sorts by case ID, uses seed 42 and stratifies by outcome. The included dataset has 25,480 rows, yielding 20,384 training cases and 5,096 test cases.
+
+## Validation and drift
+
+Validation checks both CSVs for empty input, missing or unexpected columns, incorrect types, blank or missing values, non-finite numbers and duplicate or overlapping case IDs. A schema failure stops the run before drift detection.
+
+Validation moves rows with negative employee counts into separate review files under `invalid/` while preserving every ingestion CSV. Each review file exists only when its split has rejected rows. With the included data, 27 training rows and 6 test rows are set aside. This leaves 20,357 training rows and 5,090 test rows. An empty remaining split stops the run.
+
+By default, Evidently compares the training and test distributions. This checks the split. To measure change over time, pass an earlier ingestion snapshot with the same 12-column schema and run against a newer MongoDB batch.
+
+```powershell
+python demo.py --reference "artifact/<previous-run>/data_ingestion/feature_store/usvisa.csv"
+```
+
+Replace `<previous-run>` with the directory name for the reference run. This mode compares the historical data with the combined current splits. Both sides exclude rows with negative employee counts. Choose separate time periods so the comparison reflects new cases.
+
+Both modes use ten input features, excluding `case_id` and `case_status`. The YAML file records the comparison, row counts, per-feature tests and the summary under `data_drift.data.metrics`. If at least half the features drift, the pipeline keeps the report, stops with a nonzero exit code and skips the `valid/` files.
+
+`TrainPipeline.run_pipeline()` returns a `DataValidationArtifact` on success and raises `USvisaException` on failure. For validation failures, inspect `pipeline.data_validation_artifact` on the pipeline instance. Its drift status and report path are `None` when validation skips drift detection. Use `pipeline.start_data_ingestion()` to run ingestion alone.
 
 ## Run the notebooks
 
@@ -63,4 +102,4 @@ Select the Python 3.11 environment as the kernel and use `Notebooks/` as the wor
 
 ## Next stage
 
-The next stage will define schema checks, missing-value limits and domain rules.
+The next stage is data transformation. Use the validated splits and fit preprocessing on the training data only.

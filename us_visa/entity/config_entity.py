@@ -32,6 +32,7 @@ class DataIngestionConfig:
     collection_name: str = DATA_INGESTION_COLLECTION_NAME
     random_state: int = DATA_INGESTION_RANDOM_STATE
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    input_csv_path: str | None = None
 
     def __post_init__(self):
         if not self.data_ingestion_dir:
@@ -52,11 +53,26 @@ class DataIngestionConfig:
 @dataclass
 class DataValidationConfig:
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    reference_file_path: str | None = None
     data_validation_dir: str = field(init=False)
+    valid_train_file_path: str = field(init=False)
+    valid_test_file_path: str = field(init=False)
+    invalid_train_file_path: str = field(init=False)
+    invalid_test_file_path: str = field(init=False)
+    drift_report_file_path: str = field(init=False)
 
     def __post_init__(self):
         self.data_validation_dir = os.path.join(
             self.training_pipeline_config.artifact_dir, DATA_VALIDATION_DIR_NAME
+        )
+        valid = os.path.join(self.data_validation_dir, DATA_VALIDATION_VALID_DIR)
+        invalid = os.path.join(self.data_validation_dir, DATA_VALIDATION_INVALID_DIR)
+        self.valid_train_file_path = os.path.join(valid, TRAIN_FILE_NAME)
+        self.valid_test_file_path = os.path.join(valid, TEST_FILE_NAME)
+        self.invalid_train_file_path = os.path.join(invalid, TRAIN_FILE_NAME)
+        self.invalid_test_file_path = os.path.join(invalid, TEST_FILE_NAME)
+        self.drift_report_file_path = os.path.join(
+            self.data_validation_dir, DATA_VALIDATION_DRIFT_REPORT_DIR, DATA_VALIDATION_DRIFT_REPORT_FILE_NAME
         )
 
 

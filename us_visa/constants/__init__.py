@@ -1,5 +1,6 @@
 import os
 from datetime import date
+from pathlib import Path
 
 DATABASE_NAME = "US_VISA"
 
@@ -21,7 +22,7 @@ MODEL_FILE_NAME = "model.pkl"
 TARGET_COLUMN = "case_status"
 CURRENT_YEAR = date.today().year
 PREPROCSSING_OBJECT_FILE_NAME = "preprocessing.pkl"
-SCHEMA_FILE_PATH = os.path.join("config", "schema.yaml")
+SCHEMA_FILE_PATH = str(Path(__file__).resolve().parents[2] / "config" / "schema.yaml")
 
 
 
@@ -44,6 +45,10 @@ DATA_INGESTION_RANDOM_STATE: int = 42
 
 # Data validation
 DATA_VALIDATION_DIR_NAME: str = "data_validation"
+DATA_VALIDATION_VALID_DIR: str = "valid"
+DATA_VALIDATION_INVALID_DIR: str = "invalid"
+DATA_VALIDATION_DRIFT_REPORT_DIR: str = "drift_report"
+DATA_VALIDATION_DRIFT_REPORT_FILE_NAME: str = "report.yaml"
 
 
 

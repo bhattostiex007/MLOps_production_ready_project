@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
+from pymongo.errors import ServerSelectionTimeoutError
 from setuptools import find_packages
 
 from us_visa.components.data_ingestion import DataIngestion
@@ -52,12 +53,12 @@ class IngestionTests(unittest.TestCase):
             MongoDBClient, "client", client
         ), self.assertLogs(level="WARNING") as logs:
             pipeline = TrainPipeline()
-            first = pipeline.run_pipeline()
+            first = pipeline.start_data_ingestion()
             first_train = Path(first.trained_file_path).read_bytes()
             first_test = Path(first.test_file_path).read_bytes()
             raw = pd.read_csv(pipeline.data_ingestion_config.feature_store_file_path)
             pd.testing.assert_frame_equal(raw, cases)
-            second = pipeline.run_pipeline()
+            second = pipeline.start_data_ingestion()
             self.assertNotEqual(first.trained_file_path, second.trained_file_path)
             self.assertNotEqual(first.test_file_path, second.test_file_path)
             self.assertEqual(first_train, Path(second.trained_file_path).read_bytes())
@@ -102,14 +103,19 @@ class IngestionTests(unittest.TestCase):
 
     def test_stage_configs_share_the_supplied_run(self):
         run = TrainingPipelineConfig(timestamp="example")
+        validation = DataValidationConfig(training_pipeline_config=run)
         paths = [
             DataIngestionConfig(training_pipeline_config=run).training_file_path,
-            DataValidationConfig(training_pipeline_config=run).data_validation_dir,
+            validation.data_validation_dir,
             DataTransformationConfig(training_pipeline_config=run).transformed_object_file_path,
             ModelTrainerConfig(training_pipeline_config=run).trained_model_file_path,
         ]
         for path in paths:
             self.assertIn(Path(run.artifact_dir), Path(path).parents)
+        self.assertEqual(
+            Path(validation.drift_report_file_path),
+            Path(run.artifact_dir) / "data_validation" / "drift_report" / "report.yaml",
+        )
         self.assertNotEqual(DataIngestionConfig().training_file_path, DataIngestionConfig().training_file_path)
 
     def test_explicit_database_uses_the_underlying_client(self):
@@ -128,6 +134,20 @@ class IngestionTests(unittest.TestCase):
         with patch.object(MongoDBClient, "client", {DATABASE_NAME: {"cases": collection}}), \
                 self.assertNoLogs(level="INFO"), self.assertRaisesRegex(USvisaException, "offline"):
             USvisaData().export_collection_as_dataframe("cases")
+
+    def test_atlas_tls_alert_stops_ingestion_without_falling_back_to_csv(self):
+        collection = Mock()
+        failure = ServerSelectionTimeoutError("SSL handshake failed: TLSV1_ALERT_INTERNAL_ERROR")
+        collection.find.side_effect = failure
+        client = {DATABASE_NAME: {COLLECTION_NAME: collection}}
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch.object(
+            MongoDBClient, "client", client
+        ), patch("us_visa.components.data_ingestion.read_csv") as read_csv:
+            with self.assertRaisesRegex(USvisaException, "IP access list") as error:
+                TrainPipeline().run_pipeline()
+            self.assertIs(error.exception.__cause__, failure)
+            read_csv.assert_not_called()
+            self.assertFalse(Path("artifact").exists())
 
     def test_missing_environment_does_not_start_a_connection(self):
         with patch.dict(os.environ), patch.object(MongoDBClient, "client", None), \

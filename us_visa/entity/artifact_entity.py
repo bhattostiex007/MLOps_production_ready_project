@@ -10,8 +10,14 @@ class DataIngestionArtifact:
 
 @dataclass
 class DataValidationArtifact:
-    validation_status:bool
+    validation_status: bool
     message: str
+    drift_report_file_path: str | None = None
+    drift_detected: bool | None = None
+    valid_train_file_path: str | None = None
+    valid_test_file_path: str | None = None
+    invalid_train_file_path: str | None = None
+    invalid_test_file_path: str | None = None
 
 
 

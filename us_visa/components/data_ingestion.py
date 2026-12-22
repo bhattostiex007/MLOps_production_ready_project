@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from pandas import DataFrame, to_numeric
+from pandas import DataFrame, read_csv, to_numeric
 from sklearn.model_selection import train_test_split
 
 from us_visa.constants import TARGET_COLUMN
@@ -27,11 +27,19 @@ class DataIngestion:
         """Export a snapshot and keep questionable employee counts for review."""
         config = self.data_ingestion_config
         try:
-            dataframe = USvisaData().export_collection_as_dataframe(
-                collection_name=config.collection_name
-            )
-            if dataframe.empty:
-                raise ValueError(f"No records returned from collection {config.collection_name}")
+            if config.input_csv_path is not None:
+                logging.info("Reading local CSV %s", config.input_csv_path)
+                dataframe = read_csv(
+                    config.input_csv_path, dtype={"case_id": "string"}, na_values=["na"], skip_blank_lines=False
+                )
+                if dataframe.empty:
+                    raise ValueError(f"No records in CSV {config.input_csv_path}")
+            else:
+                dataframe = USvisaData().export_collection_as_dataframe(
+                    collection_name=config.collection_name
+                )
+                if dataframe.empty:
+                    raise ValueError(f"No records returned from collection {config.collection_name}")
 
             if "no_of_employees" in dataframe:
                 employees = to_numeric(dataframe["no_of_employees"], errors="coerce")
