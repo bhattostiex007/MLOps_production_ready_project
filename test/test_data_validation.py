@@ -86,6 +86,7 @@ class ValidationTests(unittest.TestCase):
             (self.test.assign(unit_of_wage="   "), "missing"),
             (self.test.assign(prevailing_wage=None), "missing"),
             (self.test.assign(case_id="duplicate"), "duplicate"),
+            (self.test.assign(case_status="Pending"), "Certified or Denied"),
             (self.train, "share case IDs"),
         ]
         for frame, reason in bad_inputs:
@@ -103,6 +104,12 @@ class ValidationTests(unittest.TestCase):
         self.assert_rejected_before_drift(result)
         self.assertIn("No usable rows", result.message)
         pd.testing.assert_frame_equal(pd.read_csv(result.invalid_test_file_path), self.test)
+
+    def test_quarantine_cannot_leave_a_single_training_class(self):
+        self.train.loc[self.train["case_status"] == "Denied", "no_of_employees"] = -1
+        result = self.run_validation()
+        self.assert_rejected_before_drift(result)
+        self.assertIn("both Certified and Denied", result.message)
 
     def test_valid_and_invalid_rows_preserve_original_splits(self):
         self.train.loc[0, "no_of_employees"] = -9
@@ -168,13 +175,15 @@ class ValidationTests(unittest.TestCase):
 
 
 class PipelineValidationTests(unittest.TestCase):
-    def test_constructor_sets_up_both_stages_for_one_run(self):
+    def test_constructor_sets_up_three_stages_for_one_run(self):
         pipeline = TrainPipeline()
         run = pipeline.training_pipeline_config
         self.assertIs(pipeline.data_ingestion_config.training_pipeline_config, run)
         self.assertIs(pipeline.data_validation_config.training_pipeline_config, run)
+        self.assertIs(pipeline.data_transformation_config.training_pipeline_config, run)
         self.assertIsNone(pipeline.data_ingestion_artifact)
         self.assertIsNone(pipeline.data_validation_artifact)
+        self.assertIsNone(pipeline.data_transformation_artifact)
 
     def test_validation_can_start_with_existing_splits_and_repeat_safely(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
@@ -217,7 +226,11 @@ class PipelineValidationTests(unittest.TestCase):
             source.return_value.export_collection_as_dataframe.return_value = cases("batch")
             pipeline = TrainPipeline()
             first = pipeline.run_pipeline()
+            first_output = pipeline.data_transformation_artifact
             second = pipeline.run_pipeline()
+            second_output = pipeline.data_transformation_artifact
+            self.assertNotEqual(first_output.transformed_train_file_path, second_output.transformed_train_file_path)
+            self.assertTrue(Path(first_output.transformed_train_file_path).is_file())
             self.assertTrue(first.validation_status)
             self.assertTrue(second.validation_status)
             self.assertNotEqual(first.drift_report_file_path, second.drift_report_file_path)
@@ -227,6 +240,9 @@ class PipelineValidationTests(unittest.TestCase):
             for path in (
                 pipeline.data_ingestion_artifact.trained_file_path,
                 second.valid_train_file_path, second.valid_test_file_path, second.drift_report_file_path,
+                second_output.transformed_train_file_path,
+                second_output.transformed_test_file_path,
+                second_output.transformed_object_file_path,
             ):
                 self.assertIn(root, Path(path).parents)
                 self.assertTrue(Path(path).is_file())
@@ -241,6 +257,7 @@ class PipelineValidationTests(unittest.TestCase):
                 pipeline.run_pipeline()
             self.assertFalse(pipeline.data_validation_artifact.validation_status)
             self.assertIsNone(pipeline.data_validation_artifact.drift_report_file_path)
+            self.assertIsNone(pipeline.data_transformation_artifact)
             self.assertFalse(Path(pipeline.data_validation_config.data_validation_dir).exists())
 
     def test_pipeline_stops_on_drift_and_keeps_diagnostic_path(self):
@@ -253,6 +270,8 @@ class PipelineValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(USvisaException, "Dataset drift detected"):
                 pipeline.run_pipeline()
             self.assertEqual(pipeline.data_validation_artifact.drift_report_file_path, "report.yaml")
+            self.assertIsNone(pipeline.data_transformation_artifact)
+            self.assertFalse(Path(pipeline.data_transformation_config.data_transformation_dir).exists())
 
     def test_cli_fails_without_printing_success(self):
         with patch.object(TrainPipeline, "run_pipeline", side_effect=USvisaException("bad schema")), \
@@ -274,7 +293,7 @@ class PipelineValidationTests(unittest.TestCase):
             self.assertEqual(data["comparison"], "historical_vs_current")
             self.assertEqual((data["reference_rows"], data["current_rows"]), (200, 200))
 
-    def test_local_csv_runs_both_stages_without_credentials_or_mongodb(self):
+    def test_local_csv_runs_three_stages_without_credentials_or_mongodb(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch(
             "us_visa.components.data_ingestion.USvisaData"
         ) as mongo, patch("demo.load_dotenv") as dotenv, patch("builtins.print"):
@@ -288,3 +307,7 @@ class PipelineValidationTests(unittest.TestCase):
             snapshot = runs[0] / "data_ingestion/feature_store/usvisa.csv"
             pd.testing.assert_frame_equal(pd.read_csv(snapshot), original)
             self.assertTrue((runs[0] / "data_validation/drift_report/report.yaml").is_file())
+            transformation = runs[0] / "data_transformation"
+            self.assertTrue((transformation / "transformed/train.npy").is_file())
+            self.assertTrue((transformation / "transformed/test.npy").is_file())
+            self.assertTrue((transformation / "transformed_object/preprocessing.pkl").is_file())

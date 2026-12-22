@@ -13,6 +13,7 @@ from pandas.api import types
 from us_visa.constants import SCHEMA_FILE_PATH, TARGET_COLUMN
 from us_visa.entity.artifact_entity import DataIngestionArtifact, DataValidationArtifact
 from us_visa.entity.config_entity import DataValidationConfig
+from us_visa.entity.estimator import TargetValueMapping
 from us_visa.exception import USvisaException
 from us_visa.logger import logging
 from us_visa.utils.main_utils import read_yaml_file, write_yaml_file
@@ -91,6 +92,9 @@ class DataValidation:
 
         if not frame["case_id"].is_unique:
             errors.append(f"{split} contains duplicate case IDs.")
+        outcomes = frame[TARGET_COLUMN].dropna()
+        if not outcomes.isin(TargetValueMapping()._asdict()).all():
+            errors.append(f"{split}.{TARGET_COLUMN} must be Certified or Denied.")
         return errors
 
     @staticmethod
@@ -188,6 +192,10 @@ class DataValidation:
                 artifact.message = (
                     f"No usable rows remain in {' and '.join(empty_splits)} after excluding negative employee counts."
                 )
+                return artifact
+
+            if train[TARGET_COLUMN].nunique() < 2:
+                artifact.message = "Training requires both Certified and Denied cases after validation."
                 return artifact
 
             if reference is None:

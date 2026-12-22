@@ -44,6 +44,12 @@ or_columns:
   - full_time_position
   - education_of_employee
 
+ordinal_categories:
+  has_job_experience: ["N", "Y"]
+  requires_job_training: ["N", "Y"]
+  full_time_position: ["N", "Y"]
+  education_of_employee: ["High School", "Bachelor's", "Master's", "Doctorate"]
+
 oh_columns:
   - continent
   - unit_of_wage

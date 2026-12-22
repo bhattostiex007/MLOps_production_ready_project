@@ -8,7 +8,7 @@ from us_visa.pipeline.training_pipeline import TrainPipeline
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Ingest and validate visa cases from MongoDB or a local CSV.")
+    parser = argparse.ArgumentParser(description="Ingest, validate and transform visa cases from MongoDB or a local CSV.")
     parser.add_argument(
         "--csv", type=Path, metavar="CSV", help="Use a local input CSV and skip MongoDB entirely."
     )
@@ -23,18 +23,25 @@ def main(argv=None):
         parser.error(f"Reference CSV does not exist: {args.reference}")
     if args.csv is None:
         load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
+    pipeline = TrainPipeline()
     try:
-        artifact = TrainPipeline().run_pipeline(
+        validation = pipeline.run_pipeline(
             reference_file_path=str(args.reference) if args.reference else None,
             input_csv_path=str(args.csv) if args.csv else None,
         )
     except USvisaException as exc:
         raise SystemExit(str(exc)) from exc
-    print("Ingestion and validation completed successfully.")
-    print(artifact.message)
-    print("Validated training data:", artifact.valid_train_file_path)
-    print("Validated test data:", artifact.valid_test_file_path)
-    print("Drift report:", artifact.drift_report_file_path)
+    print("Ingestion, validation and transformation completed successfully.")
+    print(validation.message)
+    print("Validated training data:", validation.valid_train_file_path)
+    print("Validated test data:", validation.valid_test_file_path)
+    print("Drift report:", validation.drift_report_file_path)
+
+    transformation = pipeline.data_transformation_artifact
+    if transformation is not None:
+        print("Preprocessor:", transformation.transformed_object_file_path)
+        print("Training array:", transformation.transformed_train_file_path)
+        print("Test array:", transformation.transformed_test_file_path)
 
 
 if __name__ == "__main__":

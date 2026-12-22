@@ -168,6 +168,7 @@ class ProjectTests(unittest.TestCase):
             self.assertTrue(Path("us_visa/pipeline/training_pipeline.py").is_file())
             self.assertTrue(Path("us_visa/configuration/mongo_db_connection.py").is_file())
             self.assertTrue(Path("us_visa/data_access/usvisa_data.py").is_file())
+            self.assertTrue(Path("us_visa/entity/estimator.py").is_file())
             self.assertTrue(Path("us_visa/utils/main_utils.py").is_file())
             self.assertFalse(Path("us_visa/__init__.pyus_visa").exists())
 

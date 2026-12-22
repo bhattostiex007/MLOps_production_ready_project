@@ -79,6 +79,8 @@ class DataValidationConfig:
 @dataclass
 class DataTransformationConfig:
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
+    reference_year: int = CURRENT_YEAR
+    random_state: int = DATA_TRANSFORMATION_RANDOM_STATE
     data_transformation_dir: str = field(init=False)
     transformed_train_file_path: str = field(init=False)
     transformed_test_file_path: str = field(init=False)
