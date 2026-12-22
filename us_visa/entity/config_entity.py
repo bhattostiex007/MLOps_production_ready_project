@@ -52,18 +52,11 @@ class DataIngestionConfig:
 @dataclass
 class DataValidationConfig:
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
-    drift_share_threshold: float = DRIFT_SHARE_THRESHOLD
     data_validation_dir: str = field(init=False)
-    drift_report_file_path: str = field(init=False)
 
     def __post_init__(self):
-        if not 0 < self.drift_share_threshold <= 1:
-            raise ValueError("drift_share_threshold must be greater than 0 and at most 1.")
         self.data_validation_dir = os.path.join(
             self.training_pipeline_config.artifact_dir, DATA_VALIDATION_DIR_NAME
-        )
-        self.drift_report_file_path = os.path.join(
-            self.data_validation_dir, DATA_VALIDATION_DRIFT_REPORT_DIR, DATA_VALIDATION_DRIFT_REPORT_FILE_NAME
         )
 
 

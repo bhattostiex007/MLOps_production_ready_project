@@ -104,7 +104,7 @@ class IngestionTests(unittest.TestCase):
         run = TrainingPipelineConfig(timestamp="example")
         paths = [
             DataIngestionConfig(training_pipeline_config=run).training_file_path,
-            DataValidationConfig(training_pipeline_config=run).drift_report_file_path,
+            DataValidationConfig(training_pipeline_config=run).data_validation_dir,
             DataTransformationConfig(training_pipeline_config=run).transformed_object_file_path,
             ModelTrainerConfig(training_pipeline_config=run).trained_model_file_path,
         ]

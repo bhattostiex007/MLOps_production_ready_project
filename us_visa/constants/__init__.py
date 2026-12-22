@@ -42,21 +42,8 @@ DATA_INGESTION_TRAIN_TEST_SPLIT_RATIO: float = 0.2
 DATA_INGESTION_RANDOM_STATE: int = 42
 
 
-# Feature drift and validation reports
+# Data validation
 DATA_VALIDATION_DIR_NAME: str = "data_validation"
-DATA_VALIDATION_DRIFT_REPORT_DIR: str = "drift_report"
-DATA_VALIDATION_DRIFT_REPORT_FILE_NAME: str = "report.yaml"
-DRIFT_SHARE_THRESHOLD = 0.5
-DRIFT_NUMERICAL_COLUMNS = ("no_of_employees", "yr_of_estab", "prevailing_wage")
-DRIFT_CATEGORICAL_COLUMNS = (
-    "continent",
-    "education_of_employee",
-    "has_job_experience",
-    "requires_job_training",
-    "region_of_employment",
-    "unit_of_wage",
-    "full_time_position",
-)
 
 
 

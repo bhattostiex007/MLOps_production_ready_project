@@ -1,6 +1,6 @@
 # US visa case prediction
 
-The Python pipeline ingests case records from MongoDB and writes local CSVs. It can compare two batches for feature drift using Evidently. The notebooks explore the data and compare classifiers for the `Certified` and `Denied` outcomes. Full data validation, model training, evaluation, deployment and prediction are still pending in the application.
+The Python pipeline ingests case records from MongoDB and writes local CSVs. The notebooks explore the data and compare classifiers for the `Certified` and `Denied` outcomes. Full data validation, model training, evaluation, deployment and prediction are still pending in the application.
 
 ## Set up the project
 
@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 python -m pip check
 ```
 
-The requirements file includes the editable installation of `us_visa`. Import the training pipeline from `us_visa.pipeline.training_pipeline`. Drift reporting was tested with Evidently 0.7.23, pandas 2.3.3, Plotly 5.24.1 and NumPy 2.4.6. Restart any open notebook kernels after changing these dependencies.
+The requirements file includes the editable installation of `us_visa`. Import the training pipeline from `us_visa.pipeline.training_pipeline`. Restart any open notebook kernels after changing these dependencies.
 
 ## Test offline
 
@@ -21,7 +21,7 @@ The requirements file includes the editable installation of `us_visa`. Import th
 python -m unittest discover -s test -v
 ```
 
-The tests use a simulated MongoDB client, temporary files and real Evidently reports on synthetic data. They require no credentials.
+The tests use a simulated MongoDB client and temporary files to check ingestion, reproducible splits, package setup and file handling. They require no credentials.
 
 ## Run ingestion with MongoDB
 
@@ -54,45 +54,6 @@ The export removes MongoDB's `_id` and treats the string `na` as missing. An emp
 
 The split sorts by case ID, uses seed 42 and stratifies by outcome. The included dataset has 25,480 rows, yielding 20,384 training cases and 5,096 test cases.
 
-## Check feature drift
-
-Choose a fixed reference batch that represents the data used to develop the model. Compare it with a later batch collected under the same sampling rules. A random split of a single snapshot can check the mechanics, but it cannot establish whether inputs changed over time.
-
-### Compare two local CSVs
-
-Use both flags to run offline. This PowerShell example compares the included CSV with the latest feature store export. It requires at least one completed ingestion run.
-
-```powershell
-$batch = Get-ChildItem -Path '.\artifact\*\data_ingestion\feature_store\usvisa.csv' |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-python demo.py --reference .\Notebooks\Visadataset.csv --current $batch.FullName
-```
-
-You can pass any two local snapshot paths. Two exports of the same records should produce zero drift. To monitor new cases, supply a CSV containing just the new batch. Comparing cumulative snapshots can dilute changes when many rows overlap.
-
-### Compare after ingestion
-
-Use only `--reference` to read MongoDB and compare the entire new feature store export with a baseline. Omit both flags to run ingestion alone.
-
-```powershell
-python demo.py --reference .\Notebooks\Visadataset.csv
-```
-
-In Python, call `pipeline.run_pipeline(reference_path=baseline_path)`. The method still returns the ingestion artifact. Read `pipeline.data_drift_artifact` for the decision, affected features and report paths.
-
-### Interpret the reports
-
-Each comparison writes two files under `artifact/<run>/data_validation/drift_report/`.
-
-| File | Contents |
-| --- | --- |
-| `report.html` | Interactive Evidently charts and tests for the two batches |
-| `report.yaml` | Input paths, row counts, dataset decision, drift share and per-feature methods, thresholds, scores and decisions |
-
-The check uses three numerical and seven categorical inputs listed in [the project constants](us_visa/constants/__init__.py). It excludes `case_id` and `case_status`, so the current batch can be unlabeled. The comparison stops if a required feature is missing, entirely null or contains invalid numerical values.
-
-The [Evidently data drift preset](https://docs.evidentlyai.com/metrics/preset_data_drift) chooses a statistical method for each feature. Review individual flags even when the dataset flag is false. By default, five or more of the ten features must drift to trigger the dataset flag. Adjust `DRIFT_SHARE_THRESHOLD` to change this policy. A flag calls for investigation. It does not automatically reject a batch or trigger retraining.
-
 ## Run the notebooks
 
 Select the Python 3.11 environment as the kernel and use `Notebooks/` as the working directory. The EDA and training notebooks read the local `Visadataset.csv`. The MongoDB demo requires the connection string and limits previews to five documents.
@@ -102,6 +63,4 @@ Select the Python 3.11 environment as the kernel and use `Notebooks/` as the wor
 
 ## Next stage
 
-The next stage will define schema checks, missing-value limits, domain rules and the policy for acting on drift. The current report alone does not establish data quality or a change in model accuracy.
-
-
+The next stage will define schema checks, missing-value limits and domain rules.
