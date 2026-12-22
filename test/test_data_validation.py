@@ -175,15 +175,17 @@ class ValidationTests(unittest.TestCase):
 
 
 class PipelineValidationTests(unittest.TestCase):
-    def test_constructor_sets_up_three_stages_for_one_run(self):
+    def test_constructor_sets_up_four_stages_for_one_run(self):
         pipeline = TrainPipeline()
         run = pipeline.training_pipeline_config
         self.assertIs(pipeline.data_ingestion_config.training_pipeline_config, run)
         self.assertIs(pipeline.data_validation_config.training_pipeline_config, run)
         self.assertIs(pipeline.data_transformation_config.training_pipeline_config, run)
+        self.assertIs(pipeline.model_trainer_config.training_pipeline_config, run)
         self.assertIsNone(pipeline.data_ingestion_artifact)
         self.assertIsNone(pipeline.data_validation_artifact)
         self.assertIsNone(pipeline.data_transformation_artifact)
+        self.assertIsNone(pipeline.model_trainer_artifact)
 
     def test_validation_can_start_with_existing_splits_and_repeat_safely(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
@@ -227,8 +229,12 @@ class PipelineValidationTests(unittest.TestCase):
             pipeline = TrainPipeline()
             first = pipeline.run_pipeline()
             first_output = pipeline.data_transformation_artifact
+            first_trainer = pipeline.model_trainer_artifact
             second = pipeline.run_pipeline()
             second_output = pipeline.data_transformation_artifact
+            second_trainer = pipeline.model_trainer_artifact
+            self.assertNotEqual(first_trainer.trained_model_file_path, second_trainer.trained_model_file_path)
+            self.assertTrue(Path(first_trainer.trained_model_file_path).is_file())
             self.assertNotEqual(first_output.transformed_train_file_path, second_output.transformed_train_file_path)
             self.assertTrue(Path(first_output.transformed_train_file_path).is_file())
             self.assertTrue(first.validation_status)
@@ -243,6 +249,8 @@ class PipelineValidationTests(unittest.TestCase):
                 second_output.transformed_train_file_path,
                 second_output.transformed_test_file_path,
                 second_output.transformed_object_file_path,
+                second_trainer.trained_model_file_path,
+                second_trainer.report_file_path,
             ):
                 self.assertIn(root, Path(path).parents)
                 self.assertTrue(Path(path).is_file())
@@ -272,6 +280,8 @@ class PipelineValidationTests(unittest.TestCase):
             self.assertEqual(pipeline.data_validation_artifact.drift_report_file_path, "report.yaml")
             self.assertIsNone(pipeline.data_transformation_artifact)
             self.assertFalse(Path(pipeline.data_transformation_config.data_transformation_dir).exists())
+            self.assertIsNone(pipeline.model_trainer_artifact)
+            self.assertFalse(Path(pipeline.model_trainer_config.model_trainer_dir).exists())
 
     def test_cli_fails_without_printing_success(self):
         with patch.object(TrainPipeline, "run_pipeline", side_effect=USvisaException("bad schema")), \
@@ -293,7 +303,7 @@ class PipelineValidationTests(unittest.TestCase):
             self.assertEqual(data["comparison"], "historical_vs_current")
             self.assertEqual((data["reference_rows"], data["current_rows"]), (200, 200))
 
-    def test_local_csv_runs_three_stages_without_credentials_or_mongodb(self):
+    def test_local_csv_runs_four_stages_without_credentials_or_mongodb(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp), patch(
             "us_visa.components.data_ingestion.USvisaData"
         ) as mongo, patch("demo.load_dotenv") as dotenv, patch("builtins.print"):
@@ -311,3 +321,8 @@ class PipelineValidationTests(unittest.TestCase):
             self.assertTrue((transformation / "transformed/train.npy").is_file())
             self.assertTrue((transformation / "transformed/test.npy").is_file())
             self.assertTrue((transformation / "transformed_object/preprocessing.pkl").is_file())
+            trainer = runs[0] / "model_trainer"
+            report = read_yaml_file(trainer / "metrics.yaml")
+            self.assertTrue(report["meets_target"])
+            self.assertTrue((trainer / "trained_model/model.pkl").is_file())
+            self.assertEqual(report["test_rows"], 40)

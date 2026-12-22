@@ -3,7 +3,7 @@ import sys
 from us_visa.components.data_ingestion import DataIngestion
 from us_visa.components.data_validation import DataValidation
 from us_visa.components.data_transformation import DataTransformation
-# from us_visa.components.model_trainer import ModelTrainer
+from us_visa.components.model_trainer import ModelTrainer
 # from us_visa.components.model_evaluation import ModelEvaluation
 # from us_visa.components.model_pusher import ModelPusher
 
@@ -12,7 +12,7 @@ from us_visa.entity.config_entity import (
     DataIngestionConfig,
     DataValidationConfig,
     DataTransformationConfig,
-    # ModelTrainerConfig,
+    ModelTrainerConfig,
     # ModelEvaluationConfig,
     # ModelPusherConfig,
 )
@@ -20,7 +20,7 @@ from us_visa.entity.artifact_entity import (
     DataIngestionArtifact,
     DataValidationArtifact,
     DataTransformationArtifact,
-    # ModelTrainerArtifact,
+    ModelTrainerArtifact,
     # ModelEvaluationArtifact,
     # ModelPusherArtifact,
 )
@@ -46,24 +46,29 @@ class TrainPipeline:
         self.data_transformation_config = DataTransformationConfig(
             training_pipeline_config=self.training_pipeline_config
         )
-        # self.model_trainer_config = ModelTrainerConfig(
-        #     training_pipeline_config=self.training_pipeline_config
-        # )
+        self.model_trainer_config = ModelTrainerConfig(
+            training_pipeline_config=self.training_pipeline_config
+        )
         # self.model_evaluation_config = ModelEvaluationConfig()
         # self.model_pusher_config = ModelPusherConfig()
 
         self.data_ingestion_artifact: DataIngestionArtifact | None = None
         self.data_validation_artifact: DataValidationArtifact | None = None
         self.data_transformation_artifact: DataTransformationArtifact | None = None
+        self.model_trainer_artifact: ModelTrainerArtifact | None = None
         self._ingestion_started = False
         self._validation_started = False
         self._transformation_started = False
+        self._training_started = False
 
     def start_data_ingestion(self, input_csv_path: str | None = None) -> DataIngestionArtifact:
         """Read cases from MongoDB or a CSV and save the training and test splits."""
         try:
             # Reusing this pipeline should never overwrite a previous run.
-            if self._ingestion_started or self._validation_started or self._transformation_started:
+            if (
+                self._ingestion_started or self._validation_started
+                or self._transformation_started or self._training_started
+            ):
                 self._initialize_run()
             self._ingestion_started = True
             self.data_ingestion_config.input_csv_path = input_csv_path
@@ -86,7 +91,7 @@ class TrainPipeline:
     ) -> DataValidationArtifact:
         """Validate the splits and check feature drift against the training or historical data."""
         try:
-            if self._validation_started or self._transformation_started:
+            if self._validation_started or self._transformation_started or self._training_started:
                 self._initialize_run()
             self._validation_started = True
             self.data_ingestion_artifact = data_ingestion_artifact
@@ -112,7 +117,7 @@ class TrainPipeline:
     ) -> DataTransformationArtifact:
         """Fit preprocessing on the training data and transform both splits."""
         try:
-            if self._transformation_started:
+            if self._transformation_started or self._training_started:
                 self._initialize_run()
             self._transformation_started = True
             self.data_validation_artifact = data_validation_artifact
@@ -131,20 +136,26 @@ class TrainPipeline:
         except Exception as e:
             raise USvisaException(e, sys) from e
 
-    # def start_model_trainer(
-    #     self, data_transformation_artifact: DataTransformationArtifact
-    # ) -> ModelTrainerArtifact:
-    #     """Train a model using the transformed training data."""
-    #     try:
-    #         model_trainer = ModelTrainer(
-    #             data_transformation_artifact=data_transformation_artifact,
-    #             model_trainer_config=self.model_trainer_config,
-    #         )
-    #         return model_trainer.initiate_model_trainer()
-    #     except USvisaException:
-    #         raise
-    #     except Exception as e:
-    #         raise USvisaException(e, sys) from e
+    def start_model_trainer(
+        self, data_transformation_artifact: DataTransformationArtifact
+    ) -> ModelTrainerArtifact:
+        """Select a model on training folds and score it on the reserved split."""
+        try:
+            if self._training_started:
+                self._initialize_run()
+            self._training_started = True
+            self.data_transformation_artifact = data_transformation_artifact
+            logging.info("Starting model training in %s", self.model_trainer_config.model_trainer_dir)
+            model_trainer = ModelTrainer(
+                data_transformation_artifact=data_transformation_artifact,
+                model_trainer_config=self.model_trainer_config,
+            )
+            self.model_trainer_artifact = model_trainer.initiate_model_trainer()
+            return self.model_trainer_artifact
+        except USvisaException:
+            raise
+        except Exception as e:
+            raise USvisaException(e, sys) from e
 
     # def start_model_evaluation(
     #     self,
@@ -182,7 +193,7 @@ class TrainPipeline:
     def run_pipeline(
         self, reference_file_path: str | None = None, *, input_csv_path: str | None = None
     ) -> DataValidationArtifact:
-        """Ingest, validate and transform. Keep each stage's artifact on this pipeline."""
+        """Run through model training and keep each stage's artifact on this pipeline."""
         try:
             logging.info("Training pipeline started")
             data_ingestion_artifact = self.start_data_ingestion(input_csv_path=input_csv_path)
@@ -198,14 +209,18 @@ class TrainPipeline:
                 trained_file_path=data_validation_artifact.valid_train_file_path,
                 test_file_path=data_validation_artifact.valid_test_file_path,
             )
-            self.start_data_transformation(
+            data_transformation_artifact = self.start_data_transformation(
                 data_ingestion_artifact=validated_data,
                 data_validation_artifact=data_validation_artifact,
             )
 
-            # model_trainer_artifact = self.start_model_trainer(
-            #     data_transformation_artifact=self.data_transformation_artifact,
-            # )
+            model_trainer_artifact = self.start_model_trainer(
+                data_transformation_artifact=data_transformation_artifact,
+            )
+            if not model_trainer_artifact.beats_baseline:
+                logging.warning("Model did not beat the majority baseline. Saved as a candidate for review only.")
+                return data_validation_artifact
+
             # model_evaluation_artifact = self.start_model_evaluation(
             #     data_ingestion_artifact=validated_data,
             #     model_trainer_artifact=model_trainer_artifact,

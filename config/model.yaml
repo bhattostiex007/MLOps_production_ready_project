@@ -1,48 +1,54 @@
-grid_search:
-  class: GridSearchCV
-  module: sklearn.model_selection
-  params:
-    cv: 3
-    verbose: 3
-model_selection:
-  module_0:
-    class: KNeighborsClassifier
-    module: sklearn.neighbors
-    params:
-      algorithm: kd_tree
-      weights: uniform
-      n_neighbors: 3
-    search_param_grid:
-      algorithm:
-      - auto
-      - ball_tree
-      - kd_tree
-      - brute
-      weights:
-      - uniform
-      - distance
-      n_neighbors:
-      - 3
-      - 5
-      - 9
+cross_validation:
+  folds: 5
+  random_state: 42
 
-      
-  module_1:
-    class: RandomForestClassifier
-    module: sklearn.ensemble
+# Every candidate is scored on the same untouched validation folds.
+models:
+  KNeighborsClassifier:
     params:
-      max_depth: 10
-      max_features: sqrt
-      n_estimators: 3
-    search_param_grid:
-      max_depth:
-      - 10
-      - 15
-      - 20
-      max_features:
-      - sqrt
-      - log2
-      n_estimators:
-      - 3
-      - 5
-      - 9
+      algorithm: brute
+      weights: distance
+    grid:
+      n_neighbors: [3, 31]
+
+  RandomForestClassifier:
+    params:
+      n_estimators: 180
+      min_samples_leaf: 5
+      random_state: 42
+      n_jobs: 2
+    grid:
+      max_depth: [7, 12]
+
+  HistGradientBoostingClassifier:
+    params:
+      learning_rate: 0.06
+      max_iter: 190
+      early_stopping: false
+      random_state: 42
+    grid:
+      max_leaf_nodes: [9, 17, 31]
+      l2_regularization: [12, 50]
+
+  CatBoostClassifier:
+    params:
+      iterations: 250
+      learning_rate: 0.055
+      random_seed: 42
+      thread_count: 2
+      allow_writing_files: false
+      verbose: false
+    grid:
+      depth: [5]
+    compare_smoteenn: true
+
+  XGBClassifier:
+    params:
+      n_estimators: 180
+      learning_rate: 0.06
+      min_child_weight: 10
+      reg_lambda: 6
+      random_state: 42
+      n_jobs: 2
+    grid:
+      max_depth: [3, 5]

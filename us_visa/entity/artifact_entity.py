@@ -23,23 +23,32 @@ class DataValidationArtifact:
 
 @dataclass
 class DataTransformationArtifact:
-    transformed_object_file_path:str 
-    transformed_train_file_path:str
-    transformed_test_file_path:str
+    transformed_object_file_path: str
+    transformed_train_file_path: str
+    transformed_test_file_path: str
+    valid_train_file_path: str
+    random_state: int
 
 
 @dataclass
 class ClassificationMetricArtifact:
-    f1_score:float
-    precision_score:float
-    recall_score:float
+    accuracy_score: float
+    f1_score: float
+    precision_score: float
+    recall_score: float
 
 
 
 @dataclass
 class ModelTrainerArtifact:
-    trained_model_file_path:str 
-    metric_artifact:ClassificationMetricArtifact
+    trained_model_file_path: str
+    metric_artifact: ClassificationMetricArtifact
+    model_name: str
+    cv_accuracy: float
+    baseline_accuracy: float
+    beats_baseline: bool
+    meets_target: bool
+    report_file_path: str
 
 
 

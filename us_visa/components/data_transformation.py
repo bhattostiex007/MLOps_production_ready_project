@@ -92,8 +92,11 @@ class DataTransformation:
             ("preprocessor", column_transformer),
         ])
 
-    def _balance_training_data(self, features: np.ndarray, target: pd.Series) -> tuple[np.ndarray, pd.Series]:
-        """Resample only the training split, with enough neighbors for small batches."""
+    @staticmethod
+    def balance_training_data(
+        features: np.ndarray, target: pd.Series, random_state: int
+    ) -> tuple[np.ndarray, pd.Series]:
+        """Resample a training split or a single training fold."""
         counts = target.value_counts()
         if len(counts) != 2:
             raise ValueError("Training requires both Certified and Denied cases.")
@@ -102,13 +105,12 @@ class DataTransformation:
         if counts.min() < 2:
             raise ValueError("SMOTE needs at least two training cases in the minority class.")
 
-        seed = self.data_transformation_config.random_state
         smote = SMOTE(
             sampling_strategy="minority",
-            random_state=seed,
+            random_state=random_state,
             k_neighbors=min(5, int(counts.min()) - 1),
         )
-        sampler = SMOTEENN(smote=smote, random_state=seed)
+        sampler = SMOTEENN(smote=smote, random_state=random_state)
         balanced_features, balanced_target = sampler.fit_resample(features, target)
         if balanced_target.nunique() != 2:
             raise ValueError("SMOTEENN removed a training class. Review the training data.")
@@ -135,11 +137,13 @@ class DataTransformation:
             test_features = preprocessor.transform(test_df)
 
             # Keep the original test cases, their order and their labels for evaluation.
-            train_features, train_target = self._balance_training_data(train_features, train_target)
+            config = self.data_transformation_config
+            train_features, train_target = self.balance_training_data(
+                train_features, train_target, config.random_state
+            )
             train_array = np.column_stack((train_features, train_target))
             test_array = np.column_stack((test_features, test_target))
 
-            config = self.data_transformation_config
             save_object(config.transformed_object_file_path, preprocessor)
             save_numpy_array_data(config.transformed_train_file_path, train_array)
             save_numpy_array_data(config.transformed_test_file_path, test_array)
@@ -149,6 +153,8 @@ class DataTransformation:
                 transformed_object_file_path=config.transformed_object_file_path,
                 transformed_train_file_path=config.transformed_train_file_path,
                 transformed_test_file_path=config.transformed_test_file_path,
+                valid_train_file_path=validation.valid_train_file_path,
+                random_state=config.random_state,
             )
 
         except USvisaException:

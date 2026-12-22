@@ -1,6 +1,6 @@
 # US visa case prediction
 
-The Python pipeline ingests visa cases from MongoDB or a CSV, validates them against `config/schema.yaml`, checks feature drift with Evidently 0.2.8 and transforms the validated splits. Each successful run saves a drift report, the fitted preprocessor and two NumPy arrays. Model training and evaluation currently live in the notebooks.
+The Python pipeline ingests visa cases from MongoDB or a CSV, validates them against `config/schema.yaml`, checks feature drift with Evidently 0.2.8, transforms the splits and trains a classifier. Each run records the candidate scores and the selected model's performance on the reserved cases. Model comparison against a deployed version and publishing are future stages.
 
 ## Set up the project
 
@@ -21,11 +21,11 @@ The requirements file includes the editable installation of `us_visa`. Import th
 python -m unittest discover -s test -v
 ```
 
-The tests use temporary files and a simulated MongoDB source. They cover ingestion, validation failures, Evidently comparisons, repeatable training resampling, preservation of test rows and predictions with a saved preprocessor. They require no credentials.
+The tests use temporary files and a simulated MongoDB source. They cover ingestion, validation failures, Evidently comparisons, preprocessing and resampling within training folds, preservation of test rows, scoring and predictions from saved models. They require no credentials.
 
 ## Run the pipeline locally
 
-This command runs ingestion, validation and transformation on the included dataset. It skips MongoDB and `.env`.
+This command runs ingestion, validation, transformation and training on the included dataset. It skips MongoDB and `.env`.
 
 ```powershell
 python demo.py --csv Notebooks/Visadataset.csv
@@ -69,11 +69,14 @@ artifact/<run>/
 │   │   ├── train.csv
 │   │   └── test.csv
 │   └── drift_report/report.yaml
-└── data_transformation/
-    ├── transformed/
-    │   ├── train.npy
-    │   └── test.npy
-    └── transformed_object/preprocessing.pkl
+├── data_transformation/
+│   ├── transformed/
+│   │   ├── train.npy
+│   │   └── test.npy
+│   └── transformed_object/preprocessing.pkl
+└── model_trainer/
+    ├── metrics.yaml
+    └── trained_model/model.pkl
 ```
 
 The export removes MongoDB's `_id` and treats the string `na` as missing. An empty collection stops ingestion. A missing or duplicate `case_id` or a missing `case_status` stops the split so the two sets cannot share a case. The pipeline warns about negative employee counts and retains those rows for review.
@@ -117,7 +120,31 @@ transformation = pipeline.data_transformation_artifact
 print(transformation.transformed_train_file_path)
 print(transformation.transformed_test_file_path)
 print(transformation.transformed_object_file_path)
+trainer = pipeline.model_trainer_artifact
+print(trainer.trained_model_file_path)
+print(trainer.report_file_path)
 ```
+
+## Model training
+
+[The model configuration](config/model.yaml) defines a five-fold stratified search across KNN, Random Forest, histogram gradient boosting, CatBoost and XGBoost. The search uses seed 42 and ranks the candidates by mean validation accuracy.
+
+The trainer starts from the validated training CSV. Each fold fits a fresh copy of the preprocessing steps on its own training rows. The CatBoost comparison also tests SMOTEENN inside each training fold. Validation folds keep their original rows. The trainer uses the resampled `train.npy` only for a final fit if the winning configuration uses SMOTEENN. Otherwise it transforms all validated training rows with the saved preprocessor.
+
+After selection, the trainer scores one model on `test.npy`. The report includes the candidate settings, cross-validation scores, accuracy, precision, recall and F1. The positive class is `Denied`. The baseline always predicts the most frequent label in the validated training CSV.
+
+The 80% accuracy goal is informational. A winner that beats the majority baseline is saved in `trained_model/model.pkl`. Otherwise the pipeline saves `candidate/model.pkl` for review and stops before any later stages. Both files bundle preprocessing and classification for prediction from the original input columns.
+
+### Results on the included CSV
+
+Histogram gradient boosting without resampling ranked first across 14 configurations. It averaged 75.23% accuracy across training folds and classified 3,800 of the 5,090 validated test cases correctly. The majority baseline scored 66.82%.
+
+| Model | Test accuracy | Denied precision | Denied recall | Denied F1 |
+|---|---:|---:|---:|---:|
+| Earlier KNN | 66.95% | 50.15% | 71.11% | 58.81% |
+| Histogram gradient boosting | 74.66% | 64.90% | 51.45% | 57.40% |
+
+The selected model improved overall accuracy and precision while catching fewer denied cases. Earlier experiments used this same test split. Use a fresh independent batch to measure performance before deployment.
 
 ## Run the notebooks
 
@@ -128,4 +155,4 @@ Select the Python 3.11 environment as the kernel and use `Notebooks/` as the wor
 
 ## Next stage
 
-Model training is the next pipeline stage. Use `train.npy` for a fixed model fit. For cross-validation or hyperparameter tuning, start from the validated training CSV and fit preprocessing and resampling separately inside each training fold. Reserve `test.npy` for the final evaluation.
+The next stage is comparing the trained model with a previous version. The model evaluation and model pusher calls remain commented out in the training pipeline.

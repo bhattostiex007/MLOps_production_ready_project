@@ -103,6 +103,8 @@ class ModelTrainerConfig:
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
     model_trainer_dir: str = field(init=False)
     trained_model_file_path: str = field(init=False)
+    candidate_model_file_path: str = field(init=False)
+    report_file_path: str = field(init=False)
     expected_accuracy: float = MODEL_TRAINER_EXPECTED_SCORE
     model_config_file_path: str = MODEL_TRAINER_MODEL_CONFIG_FILE_PATH
 
@@ -113,6 +115,8 @@ class ModelTrainerConfig:
         self.trained_model_file_path = os.path.join(
             self.model_trainer_dir, MODEL_TRAINER_TRAINED_MODEL_DIR, MODEL_FILE_NAME
         )
+        self.candidate_model_file_path = os.path.join(self.model_trainer_dir, "candidate", MODEL_FILE_NAME)
+        self.report_file_path = os.path.join(self.model_trainer_dir, "metrics.yaml")
 
 
 @dataclass

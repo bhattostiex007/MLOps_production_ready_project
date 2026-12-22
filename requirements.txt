@@ -20,7 +20,7 @@ python-dotenv==1.2.4
 from_root
 dill==0.4.1
 PyYAML==6.0.5
-neuro-mf
+threadpoolctl==3.8.0
 boto3
 mypy-boto3-s3
 botocore

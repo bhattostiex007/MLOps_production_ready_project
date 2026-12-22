@@ -8,7 +8,7 @@ from us_visa.pipeline.training_pipeline import TrainPipeline
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Ingest, validate and transform visa cases from MongoDB or a local CSV.")
+    parser = argparse.ArgumentParser(description="Train and score a visa classifier using MongoDB or a local CSV.")
     parser.add_argument(
         "--csv", type=Path, metavar="CSV", help="Use a local input CSV and skip MongoDB entirely."
     )
@@ -31,7 +31,7 @@ def main(argv=None):
         )
     except USvisaException as exc:
         raise SystemExit(str(exc)) from exc
-    print("Ingestion, validation and transformation completed successfully.")
+    print("Ingestion, validation, transformation and model training completed.")
     print(validation.message)
     print("Validated training data:", validation.valid_train_file_path)
     print("Validated test data:", validation.valid_test_file_path)
@@ -42,6 +42,23 @@ def main(argv=None):
         print("Preprocessor:", transformation.transformed_object_file_path)
         print("Training array:", transformation.transformed_train_file_path)
         print("Test array:", transformation.transformed_test_file_path)
+
+    trainer = pipeline.model_trainer_artifact
+    if trainer is not None:
+        metrics = trainer.metric_artifact
+        print(f"Selected {trainer.model_name} with {trainer.cv_accuracy:.2%} cross-validation accuracy.")
+        print(f"Test accuracy {metrics.accuracy_score:.2%} | Majority baseline {trainer.baseline_accuracy:.2%}")
+        print(
+            f"Denied precision {metrics.precision_score:.2%} | "
+            f"Recall {metrics.recall_score:.2%} | F1 {metrics.f1_score:.2%}"
+        )
+        target = pipeline.model_trainer_config.expected_accuracy
+        goal_status = "met" if trainer.meets_target else "missed"
+        print(f"Accuracy goal of {target:.0%} {goal_status}.")
+        if not trainer.beats_baseline:
+            print("Saved for review only because the model did not beat the majority baseline.")
+        print("Model:", trainer.trained_model_file_path)
+        print("Training report:", trainer.report_file_path)
 
 
 if __name__ == "__main__":
