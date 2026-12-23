@@ -23,15 +23,39 @@ python -m unittest discover -s test -v
 
 The tests use temporary files, simulated MongoDB data and stubbed S3 responses. They cover training, validation failures, prediction inputs and labels, model refresh, the F1 threshold, registry errors, concurrent writes and rejected uploads. They require no live credentials.
 
+## Predict a single case in the browser
+
+Start the FastAPI app from the repository root.
+
+```powershell
+python app.py
+```
+
+Open [the prediction form](http://127.0.0.1:8080/). Enter a case or choose **Fill example**, then select **Predict outcome**. Enter company age in whole years and use the wage unit that matches the amount. The model returns **Certified** or **Denied**. These labels are educational estimates and have no effect on an application.
+
+The page and its assets load locally. The first valid prediction needs read access to the published S3 model. Both entry points load the adjacent `.env` and preserve variables already set in the shell. Neither trains, publishes or contacts MongoDB.
+
+## Deploy the prediction service
+
+[GitHub Actions](.github/workflows/aws.yaml) runs offline tests for pull requests to `main`. On a push to `main` or a manual run from that branch, it also builds the Python 3.11 image, checks the form and publishes to private Amazon ECR. The tag contains the commit SHA, run ID and attempt. The deployment pulls the exact digest returned by ECR.
+
+The dedicated Linux x64 runner named `visa-ec2` needs Docker access, Bash, curl and an available port 8080. Keep untrusted jobs off this runner. Configure `AWS_DEFAULT_REGION` and `ECR_REPO` as repository secrets. Use the ECR repository name or its private URI without a tag.
+
+For [GitHub OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws), set the repository variable `AWS_ROLE_ARN` to an IAM role trusted for this repository's `main` branch. The role needs ECR login, push and pull access and permission to read the registered S3 object. When that variable is unset, the workflow uses the existing `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets. Remove those keys after testing OIDC.
+
+Each release downloads the model into a new Docker volume. The web container mounts it read-only via `US_VISA_MODEL_FILE` and starts without AWS keys or a MongoDB URL. To deploy a newly published model, run the workflow again on `main`. Local predictions without this setting continue to check S3 for updates.
+
+The [rollout script](deploy/rollout.sh) keeps the previous container until `/healthz`, the form, its stylesheet and a real sample prediction pass on port 8080. If startup or verification fails, it restores the previous container when available. The check runs on EC2 itself. Access from other machines depends on the EC2 network rules.
+
 ## Predict from a CSV
 
 After publishing a model, run a prediction on [two sample cases](examples/prediction_cases.csv).
 
 ```powershell
-python app.py --csv examples/prediction_cases.csv
+python predict_csv.py --csv examples/prediction_cases.csv
 ```
 
-`app.py` loads the adjacent `.env` while preserving variables already set in the shell. It reads the registered model from S3 and prints a CSV with `predicted_case_status` and the original `case_id` when present. It does not train, publish or contact MongoDB.
+`predict_csv.py` prints a CSV with `predicted_case_status` and the original `case_id` when present.
 
 Use the sample file's column names. Each batch needs either `yr_of_estab` or `company_age`. Prefer `yr_of_estab` so the model calculates company age using its saved reference year. The identifier and any existing `case_status` are excluded from the model inputs.
 

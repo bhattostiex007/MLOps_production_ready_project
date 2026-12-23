@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from pathlib import Path
 
@@ -27,7 +28,7 @@ SCHEMA_FILE_PATH = str(Path(__file__).resolve().parents[2] / "config" / "schema.
 
 AWS_ACCESS_KEY_ID_ENV_KEY = "AWS_ACCESS_KEY_ID"
 AWS_SECRET_ACCESS_KEY_ENV_KEY = "AWS_SECRET_ACCESS_KEY"
-REGION_NAME = "ap-south-1"
+REGION_NAME = os.getenv("AWS_DEFAULT_REGION") or "ap-south-1"
 
 
 

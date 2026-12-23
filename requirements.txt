@@ -1,31 +1,14 @@
+-r requirements-runtime.txt
 ipykernel==7.4.0
-pandas==2.3.3
-numpy==1.26.4
 matplotlib==3.11.2
 plotly==5.24.1
 seaborn==0.13.2
-scipy==1.17.1
-scikit-learn==1.9.1
-imbalanced-learn==0.14.2
-joblib==1.6.0
-xgboost==3.2.0
-catboost==1.2.10
 # Evidently 0.2.8 uses NumPy 1.x and Pydantic 1.x. Keep Typer compatible with Pydantic 1.x.
 evidently==0.2.8
-pydantic==1.10.27
 typer==0.20.0
 pymongo==4.20.3
 certifi==2026.11.20
-python-dotenv==1.2.4
 from_root
-dill==0.4.1
-PyYAML==6.0.5
-threadpoolctl==3.8.0
-boto3
 mypy-boto3-s3
-botocore
-fastapi
-uvicorn
-jinja2
-python-multipart
+httpx==0.29.0
 -e .

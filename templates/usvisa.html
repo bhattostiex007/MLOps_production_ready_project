@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>U.S. Visa Case Predictor | VisaLens</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <script src="{{ url_for('static', path='form.js') }}" defer></script>
+</head>
+<body>
+  {% macro icon(name) %}
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#{{ name }}"/></svg>
+  {% endmacro %}
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="help" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.6 2.5c-1.1.7-1.6 1.1-1.6 2.4M12 17h.01"/>
+      </symbol>
+      <symbol id="wand" viewBox="0 0 24 24">
+        <path d="m3 18 12-12 3 3L6 21a2 2 0 0 1-3-3ZM12 9l3 3M5 3v5M2.5 5.5h5M19 14v6M16 17h6M20 2v3M18.5 3.5h3"/>
+      </symbol>
+      <symbol id="reset" viewBox="0 0 24 24">
+        <path d="M3 4v6h6M3.3 10A9 9 0 1 1 4 16"/>
+      </symbol>
+      <symbol id="person" viewBox="0 0 24 24">
+        <circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1.5c0-6.5 15-6.5 15 0V21"/>
+      </symbol>
+      <symbol id="briefcase" viewBox="0 0 24 24">
+        <rect x="2" y="7" width="20" height="14" rx="2"/>
+        <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 12q10 4 20 0M12 13v3"/>
+      </symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="M12 2q4 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  {% macro dropdown(name, label, placeholder) %}
+    <label for="{{ name }}">
+      <span class="label">{{ label }}</span>
+      <span class="control">
+        <select id="{{ name }}" name="{{ name }}" required>
+          <option value="" disabled {% if values.get(name) not in options[name] %}selected{% endif %}>{{ placeholder }}</option>
+          {% for option in options[name] %}
+            <option value="{{ option }}" {% if values.get(name) == option %}selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+        {{ icon('chevron') }}
+      </span>
+    </label>
+  {% endmacro %}
+
+  {% macro yes_no(name, label) %}
+    <fieldset>
+      <legend>{{ label }}</legend>
+      <div class="choices">
+        {% for value, text in [('Y', 'Yes'), ('N', 'No')] %}
+          <label class="choice">
+            <input type="radio" name="{{ name }}" value="{{ value }}" required
+                   {% if values.get(name) == value %}checked{% endif %}>
+            <span>{{ text }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  {% endmacro %}
+
+  <header>
+    <div class="wrap nav">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#235cda"/>
+          <path fill="white" d="M28 9c3-2 5 0 3 3l-6.8 7.1 2 11-2.9 2-4.9-8.5-5.7 4.8.1 3.3-1.7 1.2-2.2-4.3-4-2 1.3-1.9 3.5.3 4.9-5.8-8.3-4.8 1.9-2.8 10.9 1.9Z"/>
+        </svg>
+        <span>Visa<em>Lens</em></span>
+      </div>
+      <button type="button" class="quiet help" id="open-guide" aria-haspopup="dialog" hidden>
+        {{ icon('help') }} How it works
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form action="{{ url_for('predict') }}#result" method="post" id="case-form">
+      <div class="intro">
+        <div>
+          <h1>U.S. visa case predictor</h1>
+          <p>Enter applicant and employment details to estimate a case outcome.</p>
+        </div>
+        <div class="actions">
+          <button class="secondary" id="example" type="button" hidden>{{ icon('wand') }} Fill example</button>
+          <a class="quiet" href="{{ url_for('show_form') }}">{{ icon('reset') }} Reset</a>
+        </div>
+      </div>
+
+      <div class="layout">
+        <div class="card details">
+          <section>
+            <h2 class="section-title">{{ icon('person') }} Applicant details</h2>
+            <div class="fields">
+              {{ dropdown('continent', 'Continent of origin', 'Select continent') }}
+              {{ dropdown('education_of_employee', 'Education level', 'Select education level') }}
+              {{ yes_no('has_job_experience', 'Prior job experience') }}
+              {{ yes_no('requires_job_training', 'Job training required') }}
+            </div>
+          </section>
+
+          <section>
+            <h2 class="section-title">{{ icon('briefcase') }} Employment details</h2>
+            <div class="fields">
+              {{ dropdown('region_of_employment', 'Region of employment', 'Select region') }}
+              {{ yes_no('full_time_position', 'Full-time position') }}
+              <label for="no_of_employees">
+                <span class="label">Number of employees</span>
+                <span class="control">
+                  <input id="no_of_employees" name="no_of_employees" type="number" inputmode="numeric"
+                         min="0" step="1" placeholder="e.g. 500" value="{{ values.get('no_of_employees', '') }}" required>
+                </span>
+              </label>
+              <label for="company_age">
+                <span class="label">Company age (years)</span>
+                <span class="control">
+                  <input id="company_age" name="company_age" type="number" inputmode="numeric"
+                         min="0" step="1" placeholder="e.g. 21" value="{{ values.get('company_age', '') }}" required>
+                </span>
+              </label>
+              <label for="prevailing_wage">
+                <span class="label">Prevailing wage (USD)</span>
+                <span class="control currency">
+                  <b aria-hidden="true">$</b>
+                  <input id="prevailing_wage" name="prevailing_wage" type="number" inputmode="decimal"
+                         min="0" step="any" placeholder="e.g. 72125.50" value="{{ values.get('prevailing_wage', '') }}" required>
+                </span>
+              </label>
+              {{ dropdown('unit_of_wage', 'Wage unit', 'Select wage unit') }}
+            </div>
+          </section>
+        </div>
+
+        <aside class="card result" id="result" tabindex="-1" aria-labelledby="prediction-title"
+               data-state="{{ 'error' if error else prediction|lower if prediction else 'pending' }}">
+          <img class="scene" src="{{ url_for('static', path='bay.svg') }}" alt="" width="400" height="228">
+          <div class="summary">
+            <div aria-live="polite">
+              <div class="status">
+                <h2 id="prediction-title">Case prediction</h2>
+                <span class="badge" id="badge">{{ 'Error' if error else 'Complete' if prediction else 'Pending' }}</span>
+              </div>
+              <output id="outcome" {% if not prediction %}hidden{% endif %}>{{ prediction or '' }}</output>
+              <p id="message" {% if prediction %}hidden{% endif %}>{% if error %}{{ error }}{% else %}Complete the form to see the predicted outcome for this case.{% endif %}</p>
+            </div>
+            <div id="completion" hidden>
+              <div class="progress-label">
+                <label for="progress">Form progress</label>
+                <span id="count"></span>
+              </div>
+              <progress id="progress" max="10" value="0"></progress>
+            </div>
+            <button type="submit" class="primary">
+              <span id="submit-text">Predict outcome</span> {{ icon('arrow') }}
+            </button>
+          </div>
+          <p class="note">{{ icon('shield') }} This educational estimate has no effect on any visa application.</p>
+        </aside>
+      </div>
+    </form>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <h2 id="guide-title">How it works</h2>
+    <p>Enter all ten details or use the example to try a sample case. Give the employer’s age in whole years and match the wage to its unit. For example, enter 30.25 and select Hour for $30.25 per hour.</p>
+    <p>Select <strong>Predict outcome</strong> to send the details to a model trained on historical cases. It predicts one of two labels, <strong>Certified</strong> or <strong>Denied</strong>.</p>
+    <p>This tool cannot check an application or issue an official decision.</p>
+    <form method="dialog"><button class="primary">Got it</button></form>
+  </dialog>
+</body>
+</html>

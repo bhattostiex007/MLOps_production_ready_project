@@ -11,7 +11,7 @@ from pandas import DataFrame
 
 from us_visa.constants import TARGET_COLUMN
 from us_visa.entity.config_entity import USvisaPredictorConfig
-from us_visa.entity.estimator import TargetValueMapping
+from us_visa.entity.estimator import TargetValueMapping, USvisaModel
 from us_visa.entity.s3_estimator import USvisaEstimator
 from us_visa.exception import USvisaException
 
@@ -125,8 +125,10 @@ class USvisaData:
 class USvisaClassifier:
     """Reuse one S3 estimator per classifier and decode the trained model's numeric predictions."""
 
-    def __init__(self, prediction_pipeline_config: USvisaPredictorConfig | None = None):
+    def __init__(self, prediction_pipeline_config: USvisaPredictorConfig | None = None,
+                 *, snapshot: USvisaModel | None = None):
         self.prediction_pipeline_config = prediction_pipeline_config or USvisaPredictorConfig()
+        self._snapshot = snapshot
         self._estimator: USvisaEstimator | None = None
         self._refresh_at = 0.0
         self._lock = Lock()
@@ -148,13 +150,16 @@ class USvisaClassifier:
 
     def refresh_model(self) -> None:
         """Check the registry immediately after a deployment."""
+        if self._snapshot is not None:
+            raise ValueError("A pinned model is replaced by deploying a new snapshot.")
         self._get_estimator(refresh=True)
 
     def predict_codes(self, dataframe: DataFrame) -> np.ndarray:
         """Return one numeric code per row for callers that need the original model output."""
         features = USvisaData.validate_dataframe(dataframe)
         try:
-            codes = np.asarray(self._get_estimator().predict(features))
+            model = self._snapshot if self._snapshot is not None else self._get_estimator()
+            codes = np.asarray(model.predict(features))
             if codes.shape != (len(features),):
                 raise USvisaException("The model must return exactly one prediction per row.")
             return codes

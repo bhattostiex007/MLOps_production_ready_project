@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from botocore.stub import Stubber
 
-import app
+import predict_csv
 from us_visa.entity.config_entity import USvisaPredictorConfig
 from us_visa.exception import USvisaException
 from us_visa.pipeline.prediction_pipeline import USvisaClassifier, USvisaData
@@ -50,6 +50,17 @@ class SampleModel:
 
 
 class PredictionInputTests(unittest.TestCase):
+    def test_pinned_release_uses_same_validation_and_labels_without_aws(self):
+        classifier = USvisaClassifier(snapshot=SampleModel())
+        with patch("us_visa.pipeline.prediction_pipeline.USvisaEstimator") as estimator:
+            rows = pd.DataFrame([sample_case(), sample_case(has_job_experience="N")])
+            self.assertEqual(classifier.predict(rows), ["Certified", "Denied"])
+            with self.assertRaisesRegex(ValueError, "prevailing_wage"):
+                classifier.predict(rows.assign(prevailing_wage=0))
+            with self.assertRaisesRegex(ValueError, "pinned"):
+                classifier.refresh_model()
+            estimator.assert_not_called()
+
     def test_establishment_year_and_existing_age_inputs(self):
         case = USvisaData(**sample_case(no_of_employees="500", has_job_experience=" y ", unit_of_wage="year"))
         self.assertEqual(case.get_usvisa_input_data_frame().iloc[0].to_dict(), sample_case())
@@ -194,9 +205,9 @@ class PredictionPipelineTests(unittest.TestCase):
             path = root / "inputs.csv"
             self.case.assign(case_id="0001").to_csv(path, index=False)
             stdout = io.StringIO()
-            with patch.object(app, "__file__", str(root / "app.py")), \
-                    patch.object(app, "USvisaClassifier", return_value=self.classifier), redirect_stdout(stdout):
-                app.main(["--csv", str(path)])
+            with patch.object(predict_csv, "__file__", str(root / "predict_csv.py")), \
+                    patch.object(predict_csv, "USvisaClassifier", return_value=self.classifier), redirect_stdout(stdout):
+                predict_csv.main(["--csv", str(path)])
             self.assertEqual(os.environ["VISA_TEST_VAR"], "from-file")
             self.assertEqual(os.environ["VISA_TEST_EXISTING"], "original")
             self.assertEqual(stdout.getvalue().splitlines(), ["case_id,predicted_case_status", "0001,Certified"])
