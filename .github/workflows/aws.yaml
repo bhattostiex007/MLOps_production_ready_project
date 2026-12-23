@@ -41,9 +41,22 @@ jobs:
           bash -n deploy/rollout.sh
           bash -n deploy/smoke.sh
 
-  publish:
+  check-host:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: test
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Check runner and Docker daemon before publishing
+        run: |
+          [[ "$RUNNER_NAME" == "visa-ec2" ]] || { echo "Unexpected runner"; exit 1; }
+          command -v curl
+          docker version >/dev/null 2>&1 ||
+            (id -nG "$(id -un)" | grep -qw docker && sg docker -c 'docker version' >/dev/null) ||
+            sudo -n "$(command -v docker)" version
+
+  publish:
+    needs: check-host
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

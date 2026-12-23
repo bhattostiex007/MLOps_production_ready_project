@@ -16,12 +16,16 @@ if id -nG "$(id -un)" | grep -qw docker && sg docker -c 'docker version' >/dev/n
 printf -v command '%q ' "$VISA_DOCKER" "$@"
 exec sg docker -c "$command"
 EOF
-elif sudo -n -g docker "$engine" version >/dev/null 2>&1; then
-    echo "Using the docker group for this job under the existing sudo policy."
+elif sudo -n "$engine" version >/dev/null; then
+    echo "The host permits non-interactive sudo for the Docker CLI."
     cat > "$bin/docker" <<'EOF'
 #!/usr/bin/env bash
-exec sudo -n -g docker --preserve-env=AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_DEFAULT_REGION \
-    "$VISA_DOCKER" --config "$DOCKER_CONFIG" "$@"
+# Only the one-shot S3 download needs the AWS environment.
+options=()
+if [[ $1 == run && $2 == --rm ]]; then
+    options+=(--preserve-env=AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_DEFAULT_REGION)
+fi
+exec sudo -n "${options[@]}" "$VISA_DOCKER" --config "$DOCKER_CONFIG" "$@"
 EOF
 else
     echo "::error::The EC2 runner account needs Docker access. Check its group membership and restart the runner service."
