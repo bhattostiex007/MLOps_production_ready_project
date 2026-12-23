@@ -43,7 +43,9 @@ The dedicated Linux x64 runner named `visa-ec2` needs Docker access, Bash, curl 
 
 For [GitHub OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws), set the repository variable `AWS_ROLE_ARN` to an IAM role trusted for this repository's `main` branch. The role needs ECR login, push and pull access and permission to read the registered S3 object. When that variable is unset, the workflow uses the existing `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets. Remove those keys after testing OIDC.
 
-Each release downloads the model into a new Docker volume. The web container mounts it read-only via `US_VISA_MODEL_FILE` and starts without AWS keys or a MongoDB URL. To deploy a newly published model, run the workflow again on `main`. Local predictions without this setting continue to check S3 for updates.
+Each release prepares a private Docker volume. The web container mounts it read-only via `US_VISA_MODEL_FILE` and starts without AWS keys or a MongoDB URL. Local predictions without this setting continue to check S3 for updates.
+
+The deployment downloads the registered S3 model. If S3 returns 403, a code update can reuse the previous release's verified model and reports a warning. Other download failures stop the rollout. For the first release or a model change, grant the deployment identity `s3:GetObject` for the model and rerun on `main`. Alternatively, set the temporary Actions secret `VISA_MODEL_DOWNLOAD_URL` to a short-lived signed GET URL for the regional S3 object followed by `#` and its SHA-256 checksum. This takes priority over the runner credentials. Remove the secret after the release.
 
 The [rollout script](deploy/rollout.sh) keeps the previous container until `/healthz`, the form, its stylesheet and a real sample prediction pass on port 8080. If startup or verification fails, it restores the previous container when available. The check runs on EC2 itself. Access from other machines depends on the EC2 network rules.
 

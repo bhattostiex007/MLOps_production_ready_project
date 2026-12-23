@@ -131,4 +131,5 @@ jobs:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           DIGEST: ${{ needs.publish.outputs.digest }}
           ECR_REPO: ${{ secrets.ECR_REPO }}
+          MODEL_DOWNLOAD_URL: ${{ secrets.VISA_MODEL_DOWNLOAD_URL }}
         run: bash deploy/rollout.sh

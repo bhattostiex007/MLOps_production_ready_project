@@ -46,10 +46,17 @@ rollback() {
 trap rollback EXIT
 trap 'exit 130' INT TERM
 
-# Only this short-lived downloader receives AWS credentials.
-docker run --rm -i --entrypoint python \
-    -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION \
-    -v "$volume:/model" "$image" - < fetch_model.py
+# Pass any temporary signed link through stdin. It never enters the container config.
+source_args=()
+if [[ -z ${MODEL_DOWNLOAD_URL:-} ]]; then
+    source_args=(-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION)
+    if [[ ${old_volume:-} == "$app-model-"* ]]; then
+        source_args+=(-v "$old_volume:/previous:ro")
+    fi
+fi
+docker run --rm -i --entrypoint python "${source_args[@]}" \
+    -v "$volume:/model" "$image" -c "$(cat fetch_model.py)" <<< "${MODEL_DOWNLOAD_URL:-}"
+unset MODEL_DOWNLOAD_URL
 
 if [[ -n $old_id ]]; then docker rename "$app" "$backup"; fi
 switching=true
