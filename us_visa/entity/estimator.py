@@ -40,6 +40,8 @@ class USvisaModel:
             logging.info("USvisaModel is predicting %d cases", len(dataframe))
             transformed_features = self.preprocessing_object.transform(dataframe)
             return self.trained_model_object.predict(transformed_features)
+        except USvisaException:
+            raise
         except Exception as e:
             raise USvisaException(e, sys) from e
 

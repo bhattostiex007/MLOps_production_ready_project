@@ -1,0 +1,3 @@
+case_id,continent,education_of_employee,has_job_experience,requires_job_training,no_of_employees,yr_of_estab,region_of_employment,prevailing_wage,unit_of_wage,full_time_position
+sample-01,Asia,Master's,Y,N,500,2005,West,72125.50,Year,Y
+sample-02,Europe,High School,N,Y,65,1998,Northeast,30.25,Hour,Y

@@ -123,19 +123,24 @@ class ModelTrainerConfig:
 class ModelEvaluationConfig:
     changed_threshold_score: float = MODEL_EVALUATION_CHANGED_THRESHOLD_SCORE
     bucket_name: str = MODEL_BUCKET_NAME
-    s3_model_key_path: str = MODEL_FILE_NAME
+    s3_model_key_path: str = MODEL_REGISTRY_KEY
 
 
 
 @dataclass
 class ModelPusherConfig:
     bucket_name: str = MODEL_BUCKET_NAME
-    s3_model_key_path: str = MODEL_FILE_NAME
+    s3_model_key_path: str = MODEL_REGISTRY_KEY
 
 
 
 
 @dataclass
 class USvisaPredictorConfig:
-    model_file_path: str = MODEL_FILE_NAME
+    model_file_path: str = MODEL_REGISTRY_KEY
     model_bucket_name: str = MODEL_BUCKET_NAME
+    model_refresh_seconds: int = 300
+
+    def __post_init__(self):
+        if not isinstance(self.model_refresh_seconds, int) or self.model_refresh_seconds < 0:
+            raise ValueError("model_refresh_seconds must be a non-negative integer.")

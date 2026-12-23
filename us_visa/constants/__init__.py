@@ -27,7 +27,7 @@ SCHEMA_FILE_PATH = str(Path(__file__).resolve().parents[2] / "config" / "schema.
 
 AWS_ACCESS_KEY_ID_ENV_KEY = "AWS_ACCESS_KEY_ID"
 AWS_SECRET_ACCESS_KEY_ENV_KEY = "AWS_SECRET_ACCESS_KEY"
-REGION_NAME = "us-east-1"
+REGION_NAME = "ap-south-1"
 
 
 
@@ -70,8 +70,9 @@ MODEL_TRAINER_MODEL_CONFIG_FILE_PATH: str = str(Path(__file__).resolve().parents
 MODEL EVALUATION related constant 
 """
 MODEL_EVALUATION_CHANGED_THRESHOLD_SCORE: float = 0.02
-MODEL_BUCKET_NAME = "usvisa-model2024"
+MODEL_BUCKET_NAME = "usvisa--model2026"
 MODEL_PUSHER_S3_KEY = "model-registry"
+MODEL_REGISTRY_KEY = f"{MODEL_PUSHER_S3_KEY}/{MODEL_FILE_NAME}"
 
 
 APP_HOST = "0.0.0.0"

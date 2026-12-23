@@ -175,7 +175,7 @@ class ValidationTests(unittest.TestCase):
 
 
 class PipelineValidationTests(unittest.TestCase):
-    def test_constructor_sets_up_four_stages_for_one_run(self):
+    def test_constructor_sets_up_all_stages_for_one_run(self):
         pipeline = TrainPipeline()
         run = pipeline.training_pipeline_config
         self.assertIs(pipeline.data_ingestion_config.training_pipeline_config, run)
@@ -186,6 +186,9 @@ class PipelineValidationTests(unittest.TestCase):
         self.assertIsNone(pipeline.data_validation_artifact)
         self.assertIsNone(pipeline.data_transformation_artifact)
         self.assertIsNone(pipeline.model_trainer_artifact)
+        self.assertIsNone(pipeline.model_evaluation_artifact)
+        self.assertIsNone(pipeline.model_pusher_artifact)
+        self.assertEqual(pipeline.model_pusher_config.s3_model_key_path, pipeline.model_evaluation_config.s3_model_key_path)
 
     def test_validation_can_start_with_existing_splits_and_repeat_safely(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
@@ -227,10 +230,10 @@ class PipelineValidationTests(unittest.TestCase):
         ) as source:
             source.return_value.export_collection_as_dataframe.return_value = cases("batch")
             pipeline = TrainPipeline()
-            first = pipeline.run_pipeline()
+            first = pipeline.run_pipeline(publish=False)
             first_output = pipeline.data_transformation_artifact
             first_trainer = pipeline.model_trainer_artifact
-            second = pipeline.run_pipeline()
+            second = pipeline.run_pipeline(publish=False)
             second_output = pipeline.data_transformation_artifact
             second_trainer = pipeline.model_trainer_artifact
             self.assertNotEqual(first_trainer.trained_model_file_path, second_trainer.trained_model_file_path)
@@ -284,7 +287,8 @@ class PipelineValidationTests(unittest.TestCase):
             self.assertFalse(Path(pipeline.model_trainer_config.model_trainer_dir).exists())
 
     def test_cli_fails_without_printing_success(self):
-        with patch.object(TrainPipeline, "run_pipeline", side_effect=USvisaException("bad schema")), \
+        with patch("demo.load_dotenv"), \
+                patch.object(TrainPipeline, "run_pipeline", side_effect=USvisaException("bad schema")), \
                 patch("builtins.print") as output:
             with self.assertRaisesRegex(SystemExit, "bad schema"):
                 main([])
@@ -296,7 +300,7 @@ class PipelineValidationTests(unittest.TestCase):
         ) as source, patch("demo.load_dotenv"), patch("builtins.print"):
             cases("previous").to_csv("reference.csv", index=False)
             source.return_value.export_collection_as_dataframe.return_value = cases("incoming")
-            main(["--reference", "reference.csv"])
+            main(["--reference", "reference.csv", "--no-publish"])
             reports = list(Path("artifact").glob("*/data_validation/drift_report/report.yaml"))
             self.assertEqual(len(reports), 1)
             data = read_yaml_file(reports[0])["data_drift"]["data"]

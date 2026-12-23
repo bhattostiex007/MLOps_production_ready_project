@@ -13,6 +13,10 @@ def main(argv=None):
         "--csv", type=Path, metavar="CSV", help="Use a local input CSV and skip MongoDB entirely."
     )
     parser.add_argument(
+        "--publish", action=argparse.BooleanOptionalAction, default=None,
+        help="Compare against S3 and publish accepted models. Enabled for MongoDB by default, off for CSV.",
+    )
+    parser.add_argument(
         "--reference", type=Path, metavar="CSV",
         help="Compare a historical ingestion CSV with this run's cases. Defaults to train versus test.",
     )
@@ -21,13 +25,14 @@ def main(argv=None):
         parser.error(f"Input CSV does not exist: {args.csv}")
     if args.reference is not None and not args.reference.is_file():
         parser.error(f"Reference CSV does not exist: {args.reference}")
-    if args.csv is None:
+    if args.csv is None or args.publish:
         load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
     pipeline = TrainPipeline()
     try:
         validation = pipeline.run_pipeline(
             reference_file_path=str(args.reference) if args.reference else None,
             input_csv_path=str(args.csv) if args.csv else None,
+            publish=args.publish,
         )
     except USvisaException as exc:
         raise SystemExit(str(exc)) from exc
@@ -59,6 +64,20 @@ def main(argv=None):
             print("Saved for review only because the model did not beat the majority baseline.")
         print("Model:", trainer.trained_model_file_path)
         print("Training report:", trainer.report_file_path)
+
+    evaluation = pipeline.model_evaluation_artifact
+    if evaluation is not None:
+        print(f"Candidate Denied F1: {evaluation.trained_model_f1_score:.4f}")
+        if evaluation.best_model_f1_score is None:
+            print("No previous model at the configured S3 key.")
+        else:
+            print(f"Production Denied F1: {evaluation.best_model_f1_score:.4f}")
+            print(f"F1 change: {evaluation.f1_improvement:+.4f}")
+        if not evaluation.is_model_accepted:
+            print("Model rejected. The registry is unchanged.")
+    published = pipeline.model_pusher_artifact
+    if published is not None:
+        print(f"Published model: s3://{published.bucket_name}/{published.s3_model_path}")
 
 
 if __name__ == "__main__":

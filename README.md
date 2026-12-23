@@ -1,6 +1,6 @@
 # US visa case prediction
 
-The Python pipeline ingests visa cases from MongoDB or a CSV, validates them against `config/schema.yaml`, checks feature drift with Evidently 0.2.8, transforms the splits and trains a classifier. Each run records the candidate scores and the selected model's performance on the reserved cases. Model comparison against a deployed version and publishing are future stages.
+The Python pipeline ingests visa cases from MongoDB or a CSV, validates them against `config/schema.yaml`, checks feature drift with Evidently 0.2.8, transforms the splits and trains a classifier. When publishing is enabled, it evaluates the selected classifier against the current S3 model and uploads the winner if it meets the criteria below.
 
 ## Set up the project
 
@@ -21,11 +21,43 @@ The requirements file includes the editable installation of `us_visa`. Import th
 python -m unittest discover -s test -v
 ```
 
-The tests use temporary files and a simulated MongoDB source. They cover ingestion, validation failures, Evidently comparisons, preprocessing and resampling within training folds, preservation of test rows, scoring and predictions from saved models. They require no credentials.
+The tests use temporary files, simulated MongoDB data and stubbed S3 responses. They cover training, validation failures, prediction inputs and labels, model refresh, the F1 threshold, registry errors, concurrent writes and rejected uploads. They require no live credentials.
+
+## Predict from a CSV
+
+After publishing a model, run a prediction on [two sample cases](examples/prediction_cases.csv).
+
+```powershell
+python app.py --csv examples/prediction_cases.csv
+```
+
+`app.py` loads the adjacent `.env` while preserving variables already set in the shell. It reads the registered model from S3 and prints a CSV with `predicted_case_status` and the original `case_id` when present. It does not train, publish or contact MongoDB.
+
+Use the sample file's column names. Each batch needs either `yr_of_estab` or `company_age`. Prefer `yr_of_estab` so the model calculates company age using its saved reference year. The identifier and any existing `case_status` are excluded from the model inputs.
+
+Employee counts and company ages must be non-negative whole numbers. Wages must be positive and finite, with units of `Hour`, `Week`, `Month` or `Year`. Use `Y` or `N` for experience, training and full-time status. A bad row stops the batch before prediction and identifies the row and field.
+
+### Reuse the classifier in Python
+
+Configure AWS credentials in the calling process. Keep one classifier instance for repeated predictions.
+
+```python
+import pandas as pd
+from us_visa.pipeline.prediction_pipeline import USvisaClassifier
+
+classifier = USvisaClassifier()
+cases = pd.read_csv("examples/prediction_cases.csv")
+label = classifier.predict(cases.iloc[:1])
+labels = classifier.predict_batch(cases)
+```
+
+`predict()` returns a single string for one case and a list for multiple cases. `predict_batch()` always returns a list in input order. `predict_codes()` returns a NumPy array with 0 for Certified and 1 for Denied.
+
+The first valid request loads the model. By default the next request after five minutes checks its S3 ETag and downloads a replacement only if the object changed. Set `USvisaPredictorConfig(model_refresh_seconds=...)` to adjust that interval or call `classifier.refresh_model()` to check immediately. A failed refresh raises an error and the next request retries.
 
 ## Run the pipeline locally
 
-This command runs ingestion, validation, transformation and training on the included dataset. It skips MongoDB and `.env`.
+This command runs ingestion, validation, transformation and training on the included dataset. It skips MongoDB, S3 and `.env`.
 
 ```powershell
 python demo.py --csv Notebooks/Visadataset.csv
@@ -40,15 +72,37 @@ python demo.py --csv Notebooks/Visadataset.csv
    MONGODB_URL=<your MongoDB connection string>
    ```
 
-3. Run the entry point from the repository root.
+3. Run the entry point from the repository root. **The default MongoDB run can update the S3 model.** Use `python demo.py --no-publish` to stop after training.
 
    ```powershell
    python demo.py
    ```
 
-`demo.py` loads the local `.env` and preserves any value already set in the shell. If you call `TrainPipeline` directly, set the environment variable before starting the pipeline.
+`demo.py` loads the local `.env` for MongoDB or S3 runs and preserves values already set in the shell. If you call `TrainPipeline` directly, configure the environment in the calling process.
 
 If MongoDB reports `TLSV1_ALERT_INTERNAL_ERROR`, check the cluster status and verify that the network's current public IP is in the [Atlas project IP access list](https://www.mongodb.com/docs/atlas/security/ip-access-list/). A VPN or firewall may also affect this connection. Keep TLS certificate verification enabled. MongoDB errors stop the run without switching to a local CSV.
+
+## Model evaluation and publishing
+
+| Command | Input | S3 behavior |
+|---|---|---|
+| `python demo.py --csv Notebooks/Visadataset.csv` | Local CSV | Offline training |
+| `python demo.py --csv Notebooks/Visadataset.csv --publish` | Local CSV | Evaluate and publish if accepted |
+| `python demo.py --no-publish` | MongoDB | Stop after training |
+| `python demo.py` | MongoDB | Evaluate and publish if accepted |
+
+Configure Boto3 credentials in your environment or through an AWS profile. The project `.env` can hold `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and, for temporary credentials, `AWS_SESSION_TOKEN`. Keep credentials and downloaded key files out of Git.
+
+The registry uses the bucket and region in [the project constants](us_visa/constants/__init__.py) and the exact key `model-registry/model.pkl`. A root-level `model.pkl` or a similarly named backup is outside this registry. Only use a trusted bucket because loading the serialized model executes Python deserialization.
+
+The AWS identity needs permission to read and write the registry object. For a first upload, S3 may return access denied for a missing object when the identity lacks `s3:ListBucket`. See [S3 GetObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html). Only `NoSuchKey` counts as an empty registry. Permission failures, missing buckets and unreadable models stop the run.
+
+1. A candidate must beat the majority-class accuracy baseline before comparison.
+2. The evaluator loads the saved candidate and scores it on the validated test CSV. When a registry model exists, it scores that model on the same raw rows. Each model applies its own fitted preprocessor.
+3. The first qualifying candidate can be published. Replacing an existing model requires a positive increase of at least `0.02` in F1 for `Denied`. A tie keeps the existing model.
+4. The pusher checks the decision, destination and local model checksum. It uses a [conditional S3 write](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) so a conflicting registry update stops publication. The local file stays available.
+
+For Python callers, `pipeline.run_pipeline(publish=False)` skips S3, and `publish=True` enables it for either input. Check `pipeline.model_evaluation_artifact` for both F1 scores and the decision. The first publication has no prior F1 or improvement value. `pipeline.model_pusher_artifact` contains the bucket and key only after a successful upload.
 
 ## Output files
 
@@ -133,7 +187,7 @@ The trainer starts from the validated training CSV. Each fold fits a fresh copy 
 
 After selection, the trainer scores one model on `test.npy`. The report includes the candidate settings, cross-validation scores, accuracy, precision, recall and F1. The positive class is `Denied`. The baseline always predicts the most frequent label in the validated training CSV.
 
-The 80% accuracy goal is informational. A winner that beats the majority baseline is saved in `trained_model/model.pkl`. Otherwise the pipeline saves `candidate/model.pkl` for review and stops before any later stages. Both files bundle preprocessing and classification for prediction from the original input columns.
+The configured training accuracy goal is informational. A winner that beats the majority baseline is saved in `trained_model/model.pkl`. Otherwise the pipeline saves `candidate/model.pkl` for review and stops before any later stages. Both files bundle preprocessing and classification for prediction from the original input columns.
 
 ### Results on the included CSV
 
@@ -152,7 +206,3 @@ Select the Python 3.11 environment as the kernel and use `Notebooks/` as the wor
 
 - [Exploratory analysis](Notebooks/1_EDA_US_visa%20%281%29.ipynb) examines the columns, distributions and case outcomes.
 - [Feature engineering and model training](Notebooks/2_Feature_Engineering_and_Model_Training.ipynb) uses the same split as ingestion. Preprocessing and SMOTEENN are fitted inside each training fold. Three-fold cross-validation selects the model by mean accuracy. The final evaluation uses the reserved cases at their original class proportions. The notebook treats `Denied` as the positive class.
-
-## Next stage
-
-The next stage is comparing the trained model with a previous version. The model evaluation and model pusher calls remain commented out in the training pipeline.

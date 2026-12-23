@@ -76,6 +76,13 @@ class DataTransformationTests(unittest.TestCase):
         np.testing.assert_array_equal(engineered["company_age"], 2024 - raw["yr_of_estab"])
         self.assertTrue({"case_id", "case_status", "yr_of_estab"}.isdisjoint(engineered.columns))
 
+    def test_establishment_year_cannot_exceed_the_saved_reference_year(self):
+        output = self.stage.initiate_data_transformation()
+        processor = load_object(output.transformed_object_file_path)
+        future = self.test.iloc[:1].assign(yr_of_estab=self.config.reference_year + 1)
+        with self.assertRaisesRegex(ValueError, "reference year"):
+            processor.transform(future)
+
     def test_training_resampling_is_repeatable(self):
         first = self.stage.initiate_data_transformation()
         train = np.load(first.transformed_train_file_path)

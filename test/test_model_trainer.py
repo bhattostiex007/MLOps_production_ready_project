@@ -31,6 +31,7 @@ class ModelTrainerTests(unittest.TestCase):
         self.config = ModelTrainerConfig(
             training_pipeline_config=TrainingPipelineConfig(artifact_dir=str(root)),
             model_config_file_path=str(root / "model.yaml"),
+            expected_accuracy=0.80,
         )
         write_yaml_file(self.config.model_config_file_path, {
             "cross_validation": {"folds": 3, "random_state": 42},

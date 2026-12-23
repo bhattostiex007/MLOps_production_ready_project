@@ -32,6 +32,8 @@ def prepare_features(dataframe: pd.DataFrame, reference_year: int, drop_columns:
     features = dataframe.copy()
     if "yr_of_estab" in features:
         features["company_age"] = reference_year - features["yr_of_estab"]
+        if (features["company_age"] < 0).any():
+            raise ValueError(f"yr_of_estab cannot exceed the model's reference year ({reference_year}).")
     elif "company_age" not in features:
         raise ValueError("Expected yr_of_estab to calculate company_age.")
 
