@@ -25,6 +25,7 @@ if [[ -n $old_id ]]; then
 fi
 
 docker pull "$image"
+docker network inspect us-visa-web >/dev/null 2>&1 || docker network create us-visa-web
 docker volume create --label "visa.service=$app" "$volume" >/dev/null
 switching=false
 rollback() {
@@ -61,7 +62,7 @@ unset MODEL_DOWNLOAD_URL
 if [[ -n $old_id ]]; then docker rename "$app" "$backup"; fi
 switching=true
 if [[ -n $old_id ]]; then docker stop -t 20 "$old_id"; fi
-docker run -d --name "$app" --restart unless-stopped -p 8080:8080 \
+docker run -d --name "$app" --restart unless-stopped --network us-visa-web -p 127.0.0.1:8080:8080 \
     --label "visa.service=$app" --label "visa.release=$release" --label "visa.model=$volume" \
     --cap-drop ALL --security-opt no-new-privileges \
     -v "$volume:/model:ro" -e US_VISA_MODEL_FILE=/model/model.pkl \
@@ -69,8 +70,9 @@ docker run -d --name "$app" --restart unless-stopped -p 8080:8080 \
 
 # Verify the actual published port, template and model prediction.
 bash smoke.sh http://127.0.0.1:8080 predict
+bash https.sh
 trap - EXIT INT TERM
-echo "Verified release $release on port 8080."
+echo "Verified release $release at https://$PUBLIC_HOST/"
 if [[ -n $old_id ]]; then
     docker rm "$old_id"
     if [[ $old_volume == "$app-model-"* ]]; then docker volume rm "$old_volume"; fi

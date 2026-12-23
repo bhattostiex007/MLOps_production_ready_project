@@ -1,0 +1,49 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 10s
+			read_body 15s
+			idle 60s
+		}
+	}
+}
+
+https://{$PUBLIC_HOST} {
+	# Only TCP 443 is public. Certificate validation and renewal use TLS-ALPN.
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+	}
+	request_body {
+		max_size 16KB
+	}
+	@public {
+		path / /healthz /static/style.css /static/form.js /static/bay.svg
+		method GET HEAD
+	}
+	@prediction {
+		path /
+		method POST
+		header Content-Type application/x-www-form-urlencoded*
+	}
+	handle @public {
+		reverse_proxy us-visa-predictor:8080
+	}
+	handle @prediction {
+		reverse_proxy us-visa-predictor:8080
+	}
+	handle {
+		respond 404
+	}
+}

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>U.S. Visa Case Predictor | VisaLens</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
-  <script src="{{ url_for('static', path='form.js') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css').path }}">
+  <script src="{{ url_for('static', path='form.js').path }}" defer></script>
 </head>
 <body>
   {% macro icon(name) %}
@@ -83,7 +83,7 @@
   </header>
 
   <main class="wrap">
-    <form action="{{ url_for('predict') }}#result" method="post" id="case-form">
+    <form action="{{ url_for('predict').path }}#result" method="post" id="case-form">
       <div class="intro">
         <div>
           <h1>U.S. visa case predictor</h1>
@@ -91,7 +91,7 @@
         </div>
         <div class="actions">
           <button class="secondary" id="example" type="button" hidden>{{ icon('wand') }} Fill example</button>
-          <a class="quiet" href="{{ url_for('show_form') }}">{{ icon('reset') }} Reset</a>
+          <a class="quiet" href="{{ url_for('show_form').path }}">{{ icon('reset') }} Reset</a>
         </div>
       </div>
 
@@ -141,7 +141,7 @@
 
         <aside class="card result" id="result" tabindex="-1" aria-labelledby="prediction-title"
                data-state="{{ 'error' if error else prediction|lower if prediction else 'pending' }}">
-          <img class="scene" src="{{ url_for('static', path='bay.svg') }}" alt="" width="400" height="228">
+          <img class="scene" src="{{ url_for('static', path='bay.svg').path }}" alt="" width="400" height="228">
           <div class="summary">
             <div aria-live="polite">
               <div class="status">

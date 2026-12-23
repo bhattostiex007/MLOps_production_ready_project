@@ -1,5 +1,7 @@
 # US visa case prediction
 
+[Open the VisaLens demo](https://visalens.13-233-200-216.sslip.io/) and select **Fill example** to try a sample prediction.
+
 The Python pipeline ingests visa cases from MongoDB or a CSV, validates them against `config/schema.yaml`, checks feature drift with Evidently 0.2.8, transforms the splits and trains a classifier. When publishing is enabled, it evaluates the selected classifier against the current S3 model and uploads the winner if it meets the criteria below.
 
 ## Set up the project
@@ -39,7 +41,7 @@ The page and its assets load locally. The first valid prediction needs read acce
 
 [GitHub Actions](.github/workflows/aws.yaml) runs offline tests for pull requests to `main`. On a push to `main` or a manual run from that branch, it also builds the Python 3.11 image, checks the form and publishes to private Amazon ECR. The tag contains the commit SHA, run ID and attempt. The deployment pulls the exact digest returned by ECR.
 
-The dedicated Linux x64 runner named `visa-ec2` needs Docker access, Bash, curl and an available port 8080. Keep untrusted jobs off this runner. Configure `AWS_DEFAULT_REGION` and `ECR_REPO` as repository secrets. Use the ECR repository name or its private URI without a tag.
+The dedicated Linux x64 runner named `visa-ec2` needs Docker access, Bash, curl and available ports 443 and 8080. Allow public TCP 443 in the EC2 security group. Docker binds port 8080 to loopback for local checks. Keep untrusted jobs off this runner. Configure `AWS_DEFAULT_REGION` and `ECR_REPO` as repository secrets. Use the ECR repository name or its private URI without a tag.
 
 For [GitHub OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws), set the repository variable `AWS_ROLE_ARN` to an IAM role trusted for this repository's `main` branch. The role needs ECR login, push and pull access and permission to read the registered S3 object. When that variable is unset, the workflow uses the existing `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets. Remove those keys after testing OIDC.
 
@@ -47,7 +49,9 @@ Each release prepares a private Docker volume. The web container mounts it read-
 
 The deployment downloads the registered S3 model. If S3 returns 403, a code update can reuse the previous release's verified model and reports a warning. Other download failures stop the rollout. For the first release or a model change, grant the deployment identity `s3:GetObject` for the model and rerun on `main`. Alternatively, set the temporary Actions secret `VISA_MODEL_DOWNLOAD_URL` to a short-lived signed GET URL for the regional S3 object followed by `#` and its SHA-256 checksum. This takes priority over the runner credentials. Remove the secret after the release.
 
-The [rollout script](deploy/rollout.sh) keeps the previous container until `/healthz`, the form, its stylesheet and a real sample prediction pass on port 8080. If startup or verification fails, it restores the previous container when available. The check runs on EC2 itself. Access from other machines depends on the EC2 network rules.
+The [rollout script](deploy/rollout.sh) checks the form, static files and a real sample prediction before verifying HTTPS. It restores the previous app on a host-side failure. A separate GitHub-hosted job verifies the public HTTPS address and submits a sample case from outside EC2.
+
+[Caddy](deploy/https/Caddyfile) handles HTTPS and certificate renewal on TCP 443. Keep the `us-visa-tls` volume across releases. The default sslip.io hostname encodes the current public IPv4 address. If the address changes, update the hostname in the `PUBLIC_HOST` repository variable and rerun the workflow on `main`. To keep the same link across address changes, point a domain you own to the server and set `PUBLIC_HOST` to that hostname without a protocol or path.
 
 ## Predict from a CSV
 

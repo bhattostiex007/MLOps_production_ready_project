@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PUBLIC_HOST: ${{ vars.PUBLIC_HOST || 'visalens.13-233-200-216.sslip.io' }}
+
 concurrency:
   group: visa-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,6 +41,7 @@ jobs:
           python -m pip check
           python -m unittest discover -s test -v
           bash -n deploy/check_docker.sh
+          bash -n deploy/https.sh
           bash -n deploy/rollout.sh
           bash -n deploy/smoke.sh
 
@@ -133,3 +137,16 @@ jobs:
           ECR_REPO: ${{ secrets.ECR_REPO }}
           MODEL_DOWNLOAD_URL: ${{ secrets.VISA_MODEL_DOWNLOAD_URL }}
         run: bash deploy/rollout.sh
+
+  verify-public:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test public HTTPS from outside EC2
+        run: |
+          bash deploy/smoke.sh "https://$PUBLIC_HOST" predict
+          echo "Verified [VisaLens](https://$PUBLIC_HOST/) over HTTPS." >> "$GITHUB_STEP_SUMMARY"

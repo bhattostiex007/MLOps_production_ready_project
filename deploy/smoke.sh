@@ -8,8 +8,11 @@ for attempt in {1..30}; do
 done
 page=$(curl -fsS --max-time 10 "$url/")
 grep -q 'id="case-form"' <<< "$page"
-curl -fsS --max-time 10 "$url/static/style.css" >/dev/null
-echo "Health endpoint, form and stylesheet passed."
+grep -q 'action="/#result"' <<< "$page"
+for asset in style.css form.js bay.svg; do
+    curl -fsS --max-time 10 "$url/static/$asset" >/dev/null
+done
+echo "Health endpoint, form and assets passed."
 
 if [[ ${2:-} == predict ]]; then
     result=$(curl -fsS --max-time 30 "$url/" \

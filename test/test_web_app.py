@@ -40,6 +40,15 @@ class PredictionFormTests(unittest.TestCase):
             self.assertEqual(self.client.get(f"/static/{path}").status_code, 200)
         self.predict.assert_not_called()
 
+    def test_links_keep_the_browser_origin_behind_an_https_proxy(self):
+        page = self.client.get("/", headers={"host": "internal:8080"}).text
+        self.assertIn('action="/#result"', page)
+        self.assertIn('href="/"', page)
+        self.assertIn('href="/static/style.css"', page)
+        self.assertIn('src="/static/form.js"', page)
+        self.assertIn('src="/static/bay.svg"', page)
+        self.assertNotIn("http://internal", page)
+
     def test_predictions_use_typed_inputs_and_preserve_entered_values(self):
         for unit, wage, label in [("Year", "72125.50", "Certified"), ("Hour", "30.25", "Denied")]:
             with self.subTest(unit=unit):
