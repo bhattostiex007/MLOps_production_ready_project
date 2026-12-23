@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>U.S. Visa Case Predictor | VisaLens</title>
+  <meta name="description" content="Try a sample case in VisaLens, an educational machine learning demo trained on historical U.S. visa case outcomes.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="VisaLens | U.S. visa case prediction">
+  <meta property="og:description" content="Run a sample prediction and explore the training, evaluation and AWS deployment behind this educational demo.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/bhattostiex007/MLOps_production_ready_project/main/docs/visalens.png">
+  <meta property="og:image:alt" content="VisaLens showing a Certified prediction for a sample case.">
   <link rel="stylesheet" href="{{ url_for('static', path='style.css').path }}">
   <script src="{{ url_for('static', path='form.js').path }}" defer></script>
 </head>
@@ -173,6 +179,7 @@
     <p>Enter all ten details or use the example to try a sample case. Give the employer’s age in whole years and match the wage to its unit. For example, enter 30.25 and select Hour for $30.25 per hour.</p>
     <p>Select <strong>Predict outcome</strong> to send the details to a model trained on historical cases. It predicts one of two labels, <strong>Certified</strong> or <strong>Denied</strong>.</p>
     <p>This tool cannot check an application or issue an official decision.</p>
+    <p><a href="https://github.com/bhattostiex007/MLOps_production_ready_project#model-results">See the model results and limitations on GitHub</a></p>
     <form method="dialog"><button class="primary">Got it</button></form>
   </dialog>
 </body>

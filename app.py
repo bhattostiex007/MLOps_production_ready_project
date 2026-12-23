@@ -1,7 +1,6 @@
 """Serve the single-case visa prediction form."""
 
 import logging
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,7 +15,6 @@ from fastapi.templating import Jinja2Templates
 from us_visa.constants import APP_PORT
 from us_visa.exception import USvisaException
 from us_visa.pipeline.prediction_pipeline import USvisaClassifier, USvisaData
-from us_visa.utils.main_utils import load_object
 
 BASE_DIR = Path(__file__).resolve().parent
 OPTIONS = {
@@ -34,10 +32,7 @@ FORM_FIELDS = set(OPTIONS) | {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_dotenv(BASE_DIR / ".env", override=False)
-    # EC2 can mount a trusted, read-only release snapshot without giving the web process AWS keys.
-    model_path = os.getenv("US_VISA_MODEL_FILE")
-    snapshot = load_object(model_path) if model_path else None
-    app.state.classifier = USvisaClassifier(snapshot=snapshot)
+    app.state.classifier = USvisaClassifier.from_environment()
     yield
 
 

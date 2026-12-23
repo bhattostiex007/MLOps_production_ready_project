@@ -1,3 +1,4 @@
+import os
 import sys
 from dataclasses import dataclass, fields
 from datetime import date
@@ -14,6 +15,7 @@ from us_visa.entity.config_entity import USvisaPredictorConfig
 from us_visa.entity.estimator import TargetValueMapping, USvisaModel
 from us_visa.entity.s3_estimator import USvisaEstimator
 from us_visa.exception import USvisaException
+from us_visa.utils.main_utils import load_object
 
 
 def _number(value, field: str) -> float:
@@ -123,7 +125,7 @@ class USvisaData:
 
 
 class USvisaClassifier:
-    """Reuse one S3 estimator per classifier and decode the trained model's numeric predictions."""
+    """Predict case labels with a pinned local model or a cached S3 model."""
 
     def __init__(self, prediction_pipeline_config: USvisaPredictorConfig | None = None,
                  *, snapshot: USvisaModel | None = None):
@@ -132,6 +134,18 @@ class USvisaClassifier:
         self._estimator: USvisaEstimator | None = None
         self._refresh_at = 0.0
         self._lock = Lock()
+
+    @classmethod
+    def from_environment(cls) -> "USvisaClassifier":
+        """Use a trusted local file when configured, otherwise load from S3 on demand."""
+        path = os.getenv("US_VISA_MODEL_FILE")
+        if not path:
+            return cls()
+
+        model = load_object(path)
+        if not callable(getattr(model, "predict", None)):
+            raise ValueError("US_VISA_MODEL_FILE must contain a model with a predict method.")
+        return cls(snapshot=model)
 
     def _get_estimator(self, refresh: bool = False) -> USvisaEstimator:
         config = self.prediction_pipeline_config

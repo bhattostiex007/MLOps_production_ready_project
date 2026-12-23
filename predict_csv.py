@@ -12,14 +12,16 @@ from us_visa.pipeline.prediction_pipeline import USvisaClassifier
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Predict visa case outcomes using the model in S3.")
+    parser = argparse.ArgumentParser(
+        description="Predict visa case outcomes using US_VISA_MODEL_FILE or the registered S3 model."
+    )
     parser.add_argument("--csv", type=Path, required=True, help="CSV containing one or more cases.")
     args = parser.parse_args(argv)
 
     load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
     try:
         cases = pd.read_csv(args.csv, dtype={"case_id": "string"}, skip_blank_lines=False)
-        labels = USvisaClassifier().predict_batch(cases)
+        labels = USvisaClassifier.from_environment().predict_batch(cases)
     except (OSError, ValueError, USvisaException) as error:
         raise SystemExit(f"Prediction failed. {error}") from error
 

@@ -10,7 +10,7 @@ from us_visa.exception import USvisaException
 class PredictionFormTests(unittest.TestCase):
     def setUp(self):
         load_env = self.enterContext(patch("app.load_dotenv"))
-        classifier = self.enterContext(patch("app.USvisaClassifier"))
+        classifier = self.enterContext(patch("app.USvisaClassifier.from_environment"))
         self.client = self.enterContext(TestClient(app))
         load_env.assert_called_once_with(BASE_DIR / ".env", override=False)
         self.predict = classifier.return_value.predict

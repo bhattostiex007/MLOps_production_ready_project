@@ -50,6 +50,33 @@ class SampleModel:
 
 
 class PredictionInputTests(unittest.TestCase):
+    def test_csv_predictions_use_local_model_without_aws(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / "model.pkl"
+            model.write_bytes(dill.dumps(SampleModel()))
+            inputs = Path(tmp) / "cases.csv"
+            cases = [sample_case(case_id="01"), sample_case(case_id="02", has_job_experience="N")]
+            pd.DataFrame(cases).to_csv(inputs, index=False)
+            output = io.StringIO()
+            with (
+                patch.dict(os.environ, {"US_VISA_MODEL_FILE": str(model)}),
+                patch("predict_csv.load_dotenv"),
+                patch("us_visa.pipeline.prediction_pipeline.USvisaEstimator") as s3,
+                redirect_stdout(output),
+            ):
+                predict_csv.main(["--csv", str(inputs)])
+            s3.assert_not_called()
+            expected = ["case_id,predicted_case_status", "01,Certified", "02,Denied"]
+            self.assertEqual(output.getvalue().splitlines(), expected)
+
+    def test_invalid_local_model_fails_instead_of_using_s3(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = Path(tmp) / "invalid.pkl"
+            model.write_bytes(dill.dumps(None))
+            with patch.dict(os.environ, {"US_VISA_MODEL_FILE": str(model)}):
+                with self.assertRaisesRegex(ValueError, "US_VISA_MODEL_FILE"):
+                    USvisaClassifier.from_environment()
+
     def test_pinned_release_uses_same_validation_and_labels_without_aws(self):
         classifier = USvisaClassifier(snapshot=SampleModel())
         with patch("us_visa.pipeline.prediction_pipeline.USvisaEstimator") as estimator:
@@ -205,8 +232,11 @@ class PredictionPipelineTests(unittest.TestCase):
             path = root / "inputs.csv"
             self.case.assign(case_id="0001").to_csv(path, index=False)
             stdout = io.StringIO()
-            with patch.object(predict_csv, "__file__", str(root / "predict_csv.py")), \
-                    patch.object(predict_csv, "USvisaClassifier", return_value=self.classifier), redirect_stdout(stdout):
+            with (
+                patch.object(predict_csv, "__file__", str(root / "predict_csv.py")),
+                patch.object(USvisaClassifier, "from_environment", return_value=self.classifier),
+                redirect_stdout(stdout),
+            ):
                 predict_csv.main(["--csv", str(path)])
             self.assertEqual(os.environ["VISA_TEST_VAR"], "from-file")
             self.assertEqual(os.environ["VISA_TEST_EXISTING"], "original")

@@ -35,7 +35,9 @@ class DeploymentModelTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 read_registry(previous)
             previous.write_bytes(b"prior")
-            self.assertEqual(read_registry(previous), b"prior")
+            with patch("builtins.print") as warning:
+                self.assertEqual(read_registry(previous), b"prior")
+            self.assertIn("::warning::", warning.call_args.args[0])
             request.side_effect = ClientError({"ResponseMetadata": {"HTTPStatusCode": 404}}, "GetObject")
             with self.assertRaises(RuntimeError):
                 read_registry(previous)
