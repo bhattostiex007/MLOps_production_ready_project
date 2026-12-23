@@ -37,6 +37,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip check
           python -m unittest discover -s test -v
+          bash -n deploy/check_docker.sh
           bash -n deploy/rollout.sh
           bash -n deploy/smoke.sh
 
@@ -96,11 +97,12 @@ jobs:
       - name: Check the deployment host
         run: |
           [[ "$RUNNER_NAME" == "visa-ec2" ]] || { echo "Unexpected runner"; exit 1; }
-          docker version
           echo "DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/visa-docker.XXXXXX")" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify Docker access for this job
+        run: bash deploy/check_docker.sh
       - name: Configure AWS access
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
