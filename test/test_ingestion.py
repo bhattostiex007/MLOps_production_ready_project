@@ -53,12 +53,12 @@ class IngestionTests(unittest.TestCase):
             MongoDBClient, "client", client
         ), self.assertLogs(level="WARNING") as logs:
             pipeline = TrainPipeline()
-            first = pipeline.start_data_ingestion()
+            first = pipeline.start_data_ingestion(input_csv_path=None)
             first_train = Path(first.trained_file_path).read_bytes()
             first_test = Path(first.test_file_path).read_bytes()
             raw = pd.read_csv(pipeline.data_ingestion_config.feature_store_file_path)
             pd.testing.assert_frame_equal(raw, cases)
-            second = pipeline.start_data_ingestion()
+            second = pipeline.start_data_ingestion(input_csv_path=None)
             self.assertNotEqual(first.trained_file_path, second.trained_file_path)
             self.assertNotEqual(first.test_file_path, second.test_file_path)
             self.assertEqual(first_train, Path(second.trained_file_path).read_bytes())
@@ -98,7 +98,7 @@ class IngestionTests(unittest.TestCase):
             MongoDBClient, "client", client
         ):
             with self.assertRaisesRegex(USvisaException, "No records"):
-                TrainPipeline().run_pipeline()
+                TrainPipeline().run_pipeline(input_csv_path=None)
             self.assertEqual(list(Path(".").iterdir()), [])
 
     def test_stage_configs_share_the_supplied_run(self):
@@ -144,7 +144,7 @@ class IngestionTests(unittest.TestCase):
             MongoDBClient, "client", client
         ), patch("us_visa.components.data_ingestion.read_csv") as read_csv:
             with self.assertRaisesRegex(USvisaException, "IP access list") as error:
-                TrainPipeline().run_pipeline()
+                TrainPipeline().run_pipeline(input_csv_path=None)
             self.assertIs(error.exception.__cause__, failure)
             read_csv.assert_not_called()
             self.assertFalse(Path("artifact").exists())
@@ -178,7 +178,7 @@ class ProjectTests(unittest.TestCase):
     def test_demo_reads_adjacent_dotenv_without_overwriting_environment(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ), \
                 patch.object(TrainPipeline, "run_pipeline") as run, patch("builtins.print"), \
-                patch("sys.argv", ["demo.py"]):
+                patch("sys.argv", ["demo.py", "--mongodb"]):
             demo = Path(tmp) / "demo.py"
             demo.write_bytes((ROOT / "demo.py").read_bytes())
             demo.with_name(".env").write_text(f"{MONGODB_URL_KEY}=from-file\n", encoding="utf-8")

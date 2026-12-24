@@ -50,6 +50,34 @@ class SampleModel:
 
 
 class PredictionInputTests(unittest.TestCase):
+    def test_default_uses_newest_local_fit_and_never_consults_s3(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"US_VISA_MODEL_FILE": ""}), \
+                patch("us_visa.pipeline.prediction_pipeline.PROJECT_ROOT", Path(tmp)), \
+                patch("us_visa.pipeline.prediction_pipeline.USvisaEstimator") as registry:
+            case = pd.DataFrame([sample_case()])
+            for run, folder, timestamp, invert in (
+                ("first", "trained_model", 100, False),
+                ("second", "trained_model", 200, True),
+                ("third", "candidate", 300, False),
+            ):
+                path = Path(tmp) / "artifact" / run / "model_trainer" / folder / "model.pkl"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(dill.dumps(SampleModel(invert)))
+                os.utime(path, (timestamp, timestamp))
+            self.assertEqual(USvisaClassifier.from_environment().predict(case), "Denied")
+            self.assertEqual(USvisaClassifier().predict(case), "Denied")
+            registry.assert_not_called()
+
+    def test_missing_model_reports_local_instructions_and_never_uses_s3(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"US_VISA_MODEL_FILE": ""}), \
+                patch("us_visa.pipeline.prediction_pipeline.PROJECT_ROOT", Path(tmp)), \
+                patch("us_visa.pipeline.prediction_pipeline.USvisaEstimator") as registry:
+            with self.assertRaisesRegex(ValueError, "python demo.py"):
+                USvisaClassifier.from_environment()
+            with self.assertRaisesRegex(USvisaException, "python demo.py"):
+                USvisaClassifier().predict(pd.DataFrame([sample_case()]))
+            registry.assert_not_called()
+
     def test_csv_predictions_use_local_model_without_aws(self):
         with tempfile.TemporaryDirectory() as tmp:
             model = Path(tmp) / "model.pkl"
@@ -151,7 +179,7 @@ class PredictionInputTests(unittest.TestCase):
 
 class PredictionPipelineTests(unittest.TestCase):
     def setUp(self):
-        self.config = USvisaPredictorConfig(model_bucket_name="offline-visa-models", model_refresh_seconds=60)
+        self.config = USvisaPredictorConfig(model_bucket_name="offline-visa-models", model_refresh_seconds=60, use_s3=True)
         self.key = {"Bucket": self.config.model_bucket_name, "Key": "model-registry/model.pkl"}
         client = boto3.session.Session(
             aws_access_key_id="testing", aws_secret_access_key="testing", region_name="ap-south-1"
@@ -220,7 +248,7 @@ class PredictionPipelineTests(unittest.TestCase):
             for output in ([99], [], [0, 1], [[0]]):
                 with self.subTest(output=output), self.assertRaises(USvisaException):
                     estimator.return_value.predict.return_value = output
-                    USvisaClassifier().predict(self.case)
+                    USvisaClassifier(self.config).predict(self.case)
 
     def test_entry_point_loads_adjacent_env_and_keeps_existing_values(self):
         self.add_model()

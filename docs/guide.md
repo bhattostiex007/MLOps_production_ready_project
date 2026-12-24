@@ -1,19 +1,19 @@
-# VisaLens training and deployment guide
+# VisaLens training and prediction guide
 
 [Project overview](../README.md) · [Evaluation](#evaluation) · [Local predictions](#local-predictions) · [Model registry](#model-registry) · [Deployment](#deployment)
 
 ## Training modes
 
-Start in the repository root with the [Python 3.11 environment](../README.md#run-locally) active. **Running `python demo.py` without flags can update S3.** Choose the input and publishing mode explicitly for experiments.
+From the [project root](../README.md#run-locally), run `python demo.py` to train on `Notebooks/Visadataset.csv`. Validation, model selection, evaluation and model storage all run on your computer. The default command does not need a .env file.
 
 | Command | Source | Last step |
 | --- | --- | --- |
-| `python demo.py --csv Notebooks/Visadataset.csv` | Local CSV | Training and test metrics |
-| `python demo.py --no-publish` | MongoDB | Training and test metrics |
-| `python demo.py --csv Notebooks/Visadataset.csv --publish` | Local CSV | S3 comparison and conditional upload |
-| `python demo.py` | MongoDB | S3 comparison and conditional upload |
+| `python demo.py` | Bundled CSV | Local model and metrics |
+| `python demo.py --csv cases.csv` | Your CSV | Local model and metrics |
+| `python demo.py --mongodb` | MongoDB | Local model and metrics |
+| `python demo.py --publish` | Bundled CSV | S3 comparison and conditional upload |
 
-For MongoDB, set `MONGODB_URL` with read access to `US_VISA.visa_data`. For publishing, use an AWS profile or environment credentials with access to the configured registry. The entry points read a project-root `.env` when needed and preserve existing shell variables. Keep credentials, downloaded keys and trained models out of Git.
+**Optional cloud integrations can cost money.** MongoDB requires `--mongodb` and a `MONGODB_URL` with read access to `US_VISA.visa_data`. Only `--publish` enables S3 evaluation and publication, independently of the data source. Keep credentials and model files out of Git. Existing credentials alone do not enable either service. Run only the local commands above to avoid cloud usage. The MongoDB demonstration notebook is a separate, connected example.
 
 ## Validation and drift
 
@@ -75,15 +75,20 @@ If the winner fails to beat the majority baseline, the trainer saves it under `m
 
 ## Local predictions
 
-After training, copy the model path printed by `demo.py`. Only load a pickle you trained or obtained from a trusted source. In Bash or Zsh on Linux or macOS, replace `<run>` with the actual run directory.
+Run from the project root. Both commands load the most recently modified `artifact/<run>/model_trainer/trained_model/model.pkl` once per process. They ignore candidate models and stop with an error if a model is unavailable. Keep only trusted pickles in this directory.
 
 ```sh
-export US_VISA_MODEL_FILE="artifact/<run>/model_trainer/trained_model/model.pkl"
 python predict_csv.py --csv examples/prediction_cases.csv
 python app.py
 ```
 
-[PowerShell instructions](../README.md#run-locally) use the same variable. Both commands load the configured file once per process. Restart the server after switching files. If the variable is unset, the classifier loads the S3 model on demand and periodically checks for a changed ETag.
+To pin a particular file, set `US_VISA_MODEL_FILE` in your shell or in the project-root `.env`. For example, replace `<run>` with the folder printed by the trainer.
+
+```powershell
+$env:US_VISA_MODEL_FILE = "artifact/<run>/model_trainer/trained_model/model.pkl"
+```
+
+In Bash or Zsh use `export US_VISA_MODEL_FILE="artifact/<run>/model_trainer/trained_model/model.pkl"`. Restart the app after changing models. To return to automatic selection, unset the variable and remove any matching entry in `.env`.
 
 Use the [example CSV](../examples/prediction_cases.csv) as a template. The saved model produced the following output.
 
@@ -105,20 +110,12 @@ The [registry settings](../us_visa/constants/__init__.py) specify the bucket, re
 2. The first qualifying model can be published when S3 reports `NoSuchKey`. Otherwise the candidate must improve Denied F1 by at least 0.02. Permission errors stop evaluation.
 3. The [pusher](../us_visa/components/model_pusher.py) verifies the decision and file checksum. A conditional write prevents overwriting a concurrent update.
 
-Publishing a model and deploying the web application are separate operations. Run the deployment workflow to serve a new snapshot on EC2.
+The programmatic S3 reader requires `USvisaPredictorConfig(use_s3=True)`. The web and CSV commands only read local models.
 
 ## Deployment
 
-[GitHub Actions](../.github/workflows/aws.yaml) runs offline tests on pull requests to `main`. Pushes and manual runs on `main` also build and check the Docker image, push it to private ECR and deploy the exact image digest.
+[GitHub Actions](../.github/workflows/ci.yaml) checks pushes and pull requests to `main` and supports manual test runs. It uses a standard GitHub-hosted Linux runner with read-only repository access. It has no deployment jobs, AWS credentials or dependency on an EC2 runner.
 
-| Setting | Purpose |
-| --- | --- |
-| `AWS_DEFAULT_REGION`, `ECR_REPO` | Repository secrets for the AWS region and ECR repository name or untagged URI |
-| `AWS_ROLE_ARN` | Optional repository variable for an OIDC role scoped to the main branch. Otherwise the workflow uses the `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets. |
-| `PUBLIC_HOST` | Repository variable for the HTTPS hostname without scheme or path |
+The [archived workflow](../deploy/aws.yaml.example) documents the former Docker, ECR and EC2 setup. It sits outside the workflows directory. The [rollout script](../deploy/rollout.sh) and [HTTPS configuration](../deploy/https/Caddyfile) are available for reference. Running those cloud deployment steps requires separate infrastructure and can incur charges.
 
-The dedicated Linux x64 runner `visa-ec2` needs Docker, Bash and curl. The deployment identity needs ECR login, push and pull access, plus `s3:GetObject` on the registry model. The [download step](../deploy/fetch_model.py) can reuse the previous verified snapshot on an S3 403 and emits a warning. Other download failures stop the release. For a new model, confirm the download succeeded. An optional one-release secret `VISA_MODEL_DOWNLOAD_URL` accepts a short-lived signed GET URL for the configured object followed by `#` and its SHA-256 checksum. Remove that secret after use.
-
-The web container mounts the private model volume read-only and runs without AWS credentials. [Caddy](../deploy/https/Caddyfile) serves HTTPS on port 443. Port 8080 stays on loopback. Preserve the `us-visa-tls` certificate volume. If the EC2 public IP changes, update the IP-based hostname in `PUBLIC_HOST` and the README links, then rerun the workflow.
-
-[Rollout](../deploy/rollout.sh) checks the form, assets, prediction and HTTPS on the host. A failed cutover restores the previous app when available. A separate GitHub-hosted job submits a sample case over public HTTPS. The `/healthz` endpoint checks the web process alone.
+Changing the code leaves any existing cloud resources in place. If retiring an old deployment, first confirm that a local prediction works and save anything you need from the server. Then review EC2, its volumes and snapshots, public IPs, ECR images, S3 object versions, and any external database plan. Verify current usage in the provider's billing dashboard.

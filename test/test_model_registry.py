@@ -107,7 +107,7 @@ class RegistryTests(unittest.TestCase):
         expected = {**self.key, "Body": self.path.read_bytes(), "IfNoneMatch": "*"}
         self.stub.add_response("put_object", {}, expected)
         pipeline = TrainPipeline()
-        self.run_pipeline(pipeline)
+        self.run_pipeline(pipeline, publish=True)
         decision = pipeline.model_evaluation_artifact
         self.assertTrue(decision.is_model_accepted)
         self.assertAlmostEqual(decision.trained_model_f1_score, 0.80)
@@ -153,7 +153,7 @@ class RegistryTests(unittest.TestCase):
                 self.stub.add_client_error("get_object", code, http_status_code=status, expected_params=self.key)
                 pipeline = TrainPipeline()
                 with self.assertRaisesRegex(USvisaException, code):
-                    self.run_pipeline(pipeline)
+                    self.run_pipeline(pipeline, publish=True)
                 self.assertIsNone(pipeline.model_evaluation_artifact)
                 self.assertIsNone(pipeline.model_pusher_artifact)
 
@@ -178,7 +178,7 @@ class RegistryTests(unittest.TestCase):
                 self.stub.add_client_error("put_object", code, http_status_code=status, expected_params=expected)
                 pipeline = TrainPipeline()
                 with self.assertRaisesRegex(USvisaException, message):
-                    self.run_pipeline(pipeline)
+                    self.run_pipeline(pipeline, publish=True)
                 self.assertTrue(pipeline.model_evaluation_artifact.is_model_accepted)
                 self.assertIsNone(pipeline.model_pusher_artifact)
                 self.assertTrue(self.path.is_file())
@@ -195,7 +195,8 @@ class RegistryTests(unittest.TestCase):
     def test_offline_runs_and_models_below_baseline_do_not_connect(self):
         pipeline = TrainPipeline()
         self.run_pipeline(pipeline, input_csv_path="test.csv")
-        self.run_pipeline(pipeline, publish=False)
+        self.run_pipeline(pipeline)
+        self.run_pipeline(pipeline, input_csv_path=None)
         self.trainer = replace(self.trainer, beats_baseline=False)
         self.run_pipeline(pipeline, publish=True)
         self.connect.assert_not_called()

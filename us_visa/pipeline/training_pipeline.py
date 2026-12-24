@@ -6,6 +6,7 @@ from us_visa.components.data_transformation import DataTransformation
 from us_visa.components.model_trainer import ModelTrainer
 from us_visa.components.model_evaluation import ModelEvaluation
 from us_visa.components.model_pusher import ModelPusher
+from us_visa.constants import DEFAULT_TRAIN_CSV
 
 from us_visa.entity.config_entity import (
     TrainingPipelineConfig,
@@ -63,7 +64,7 @@ class TrainPipeline:
         self._transformation_started = False
         self._training_started = False
 
-    def start_data_ingestion(self, input_csv_path: str | None = None) -> DataIngestionArtifact:
+    def start_data_ingestion(self, input_csv_path: str | None = DEFAULT_TRAIN_CSV) -> DataIngestionArtifact:
         """Read cases from MongoDB or a CSV and save the training and test splits."""
         try:
             # Reusing this pipeline should never overwrite a previous run.
@@ -204,13 +205,11 @@ class TrainPipeline:
         self,
         reference_file_path: str | None = None,
         *,
-        input_csv_path: str | None = None,
-        publish: bool | None = None,
+        input_csv_path: str | None = DEFAULT_TRAIN_CSV,
+        publish: bool = False,
     ) -> DataValidationArtifact:
-        """Run all stages for MongoDB. CSV runs stay offline unless publication is requested."""
+        """Train locally. Pass input_csv_path=None for MongoDB and publish=True for S3."""
         try:
-            if publish is None:
-                publish = input_csv_path is None
             logging.info("Training pipeline started")
             data_ingestion_artifact = self.start_data_ingestion(input_csv_path=input_csv_path)
             data_validation_artifact = self.start_data_validation(

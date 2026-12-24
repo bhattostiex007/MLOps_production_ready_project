@@ -1,12 +1,12 @@
 # VisaLens
 
-[**Try the live demo**](https://visalens.13-233-200-216.sslip.io/) · [Training and deployment guide](docs/guide.md) · [CI/CD runs](https://github.com/bhattostiex007/MLOps_production_ready_project/actions/workflows/aws.yaml)
+[**Run locally**](#run-locally) · [Training and prediction guide](docs/guide.md) · [Test runs](https://github.com/bhattostiex007/MLOps_production_ready_project/actions/workflows/ci.yaml)
 
-VisaLens uses 10 details about an applicant, employer and job to predict **Certified** or **Denied**. The project takes 25,480 historical U.S. visa cases from data validation through model evaluation to a FastAPI app on AWS EC2.
+VisaLens uses 10 details about an applicant, employer and job to predict **Certified** or **Denied**. The project takes 25,480 historical U.S. visa cases from data validation through model evaluation to a local FastAPI app. The default workflow needs no cloud account.
 
 Select **Fill example**, then **Predict outcome** to try a fictional case. This educational demo cannot determine visa eligibility or check an application.
 
-<a href="https://visalens.13-233-200-216.sslip.io/"><img src="docs/visalens.png" width="680" alt="VisaLens form showing a Certified prediction for the example case"></a>
+<img src="docs/visalens.png" width="680" alt="VisaLens form showing a Certified prediction for the example case">
 
 ## Model results
 
@@ -23,8 +23,8 @@ The model caught 869 of 1,689 denied cases (**51.45% recall**, **64.90% precisio
 
 1. **Ingest and validate.** The [pipeline](us_visa/pipeline/training_pipeline.py) reads MongoDB or a CSV, checks the [schema](config/schema.yaml) and uses Evidently to detect drift. It set aside 33 rows with negative employee counts in the included dataset.
 2. **Train and compare.** The trainer compares [14 configurations across five model families](config/model.yaml) using stratified five-fold cross-validation. Each fold fits preprocessing on its training rows.
-3. **Register and serve.** A replacement model must improve F1 for Denied by at least 0.02 to enter the S3 registry. [FastAPI](app.py) and the [CSV command](predict_csv.py) share the same prediction code.
-4. **Deploy.** [GitHub Actions](.github/workflows/aws.yaml) tests the code, publishes a Docker image to Amazon ECR and deploys it to EC2. A separate job submits a sample case over public HTTPS.
+3. **Save and serve.** The trainer saves a model locally when it beats the majority baseline. [FastAPI](app.py) and the [CSV command](predict_csv.py) both use the newest successful local model.
+4. **Test.** [GitHub Actions](.github/workflows/ci.yaml) runs tests on a standard GitHub-hosted Linux runner. Cloud connections are mocked. The [former deployment](docs/guide.md#deployment) is archived.
 
 ## Run locally
 
@@ -36,17 +36,16 @@ cd MLOps_production_ready_project
 conda create -n visa_env python=3.11 pip -y
 conda activate visa_env
 python -m pip install -r requirements.txt
-python demo.py --csv Notebooks/Visadataset.csv
+python demo.py
 ```
 
-Set `US_VISA_MODEL_FILE` to the path printed after `Model:`. In PowerShell, replace `<run>` with your run directory.
+Run these commands from the project root. To pin a specific trusted model, set `US_VISA_MODEL_FILE` to its path before starting the app.
 
-```powershell
-$env:US_VISA_MODEL_FILE = "artifact/<run>/model_trainer/trained_model/model.pkl"
+```sh
 python predict_csv.py --csv examples/prediction_cases.csv
 python app.py
 ```
 
 Open [localhost on port 8080](http://127.0.0.1:8080/). Run the offline tests with `python -m unittest discover -s test -v`.
 
-[Linux and macOS instructions](docs/guide.md#local-predictions) · [Sample inputs](examples/prediction_cases.csv) · [Exploratory analysis](Notebooks/1_EDA_US_visa%20%281%29.ipynb) · [MIT license](LICENSE)
+[Local prediction options](docs/guide.md#local-predictions) · [Sample inputs](examples/prediction_cases.csv) · [Exploratory analysis](Notebooks/1_EDA_US_visa%20%281%29.ipynb) · [MIT license](LICENSE)

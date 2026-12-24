@@ -3,35 +3,37 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from us_visa.constants import DEFAULT_TRAIN_CSV
 from us_visa.exception import USvisaException
 from us_visa.pipeline.training_pipeline import TrainPipeline
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Train and score a visa classifier using MongoDB or a local CSV.")
+    parser = argparse.ArgumentParser(description="Train and score a visa classifier on the bundled CSV by default.")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--csv", type=Path, metavar="CSV", default=Path(DEFAULT_TRAIN_CSV),
+                        help="Use another local input CSV.")
+    source.add_argument("--mongodb", action="store_true", help="Read from MongoDB instead of the local CSV.")
     parser.add_argument(
-        "--csv", type=Path, metavar="CSV", help="Use a local input CSV and skip MongoDB entirely."
-    )
-    parser.add_argument(
-        "--publish", action=argparse.BooleanOptionalAction, default=None,
-        help="Compare against S3 and publish accepted models. Enabled for MongoDB by default, off for CSV.",
+        "--publish", action=argparse.BooleanOptionalAction, default=False,
+        help="Opt in to S3 comparison and publication. This can incur AWS charges.",
     )
     parser.add_argument(
         "--reference", type=Path, metavar="CSV",
         help="Compare a historical ingestion CSV with this run's cases. Defaults to train versus test.",
     )
     args = parser.parse_args(argv)
-    if args.csv is not None and not args.csv.is_file():
+    if not args.mongodb and not args.csv.is_file():
         parser.error(f"Input CSV does not exist: {args.csv}")
     if args.reference is not None and not args.reference.is_file():
         parser.error(f"Reference CSV does not exist: {args.reference}")
-    if args.csv is None or args.publish:
+    if args.mongodb or args.publish:
         load_dotenv(Path(__file__).resolve().with_name(".env"), override=False)
     pipeline = TrainPipeline()
     try:
         validation = pipeline.run_pipeline(
             reference_file_path=str(args.reference) if args.reference else None,
-            input_csv_path=str(args.csv) if args.csv else None,
+            input_csv_path=None if args.mongodb else str(args.csv),
             publish=args.publish,
         )
     except USvisaException as exc:

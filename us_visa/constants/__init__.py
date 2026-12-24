@@ -10,6 +10,8 @@ MONGODB_URL_KEY = "MONGODB_URL"
 
 PIPELINE_NAME: str = "usvisa"
 ARTIFACT_DIR: str = "artifact"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_TRAIN_CSV = str(PROJECT_ROOT / "Notebooks" / "Visadataset.csv")
 
 
 TRAIN_FILE_NAME: str = "train.csv"
@@ -22,7 +24,7 @@ MODEL_FILE_NAME = "model.pkl"
 TARGET_COLUMN = "case_status"
 CURRENT_YEAR = date.today().year
 PREPROCSSING_OBJECT_FILE_NAME = "preprocessing.pkl"
-SCHEMA_FILE_PATH = str(Path(__file__).resolve().parents[2] / "config" / "schema.yaml")
+SCHEMA_FILE_PATH = str(PROJECT_ROOT / "config" / "schema.yaml")
 
 
 
@@ -64,7 +66,7 @@ DATA_TRANSFORMATION_TRANSFORMED_OBJECT_DIR: str = "transformed_object"
 MODEL_TRAINER_DIR_NAME: str = "model_trainer"
 MODEL_TRAINER_TRAINED_MODEL_DIR: str = "trained_model"
 MODEL_TRAINER_EXPECTED_SCORE: float = 0.60
-MODEL_TRAINER_MODEL_CONFIG_FILE_PATH: str = str(Path(__file__).resolve().parents[2] / "config" / "model.yaml")
+MODEL_TRAINER_MODEL_CONFIG_FILE_PATH: str = str(PROJECT_ROOT / "config" / "model.yaml")
 
 
 """

@@ -8,6 +8,7 @@ import pandas as pd
 
 from demo import main
 from us_visa.components.data_validation import DataValidation
+from us_visa.constants import DEFAULT_TRAIN_CSV
 from us_visa.entity.artifact_entity import DataIngestionArtifact, DataValidationArtifact
 from us_visa.entity.config_entity import DataValidationConfig, TrainingPipelineConfig
 from us_visa.exception import USvisaException
@@ -230,10 +231,10 @@ class PipelineValidationTests(unittest.TestCase):
         ) as source:
             source.return_value.export_collection_as_dataframe.return_value = cases("batch")
             pipeline = TrainPipeline()
-            first = pipeline.run_pipeline(publish=False)
+            first = pipeline.run_pipeline(input_csv_path=None)
             first_output = pipeline.data_transformation_artifact
             first_trainer = pipeline.model_trainer_artifact
-            second = pipeline.run_pipeline(publish=False)
+            second = pipeline.run_pipeline(input_csv_path=None)
             second_output = pipeline.data_transformation_artifact
             second_trainer = pipeline.model_trainer_artifact
             self.assertNotEqual(first_trainer.trained_model_file_path, second_trainer.trained_model_file_path)
@@ -265,7 +266,7 @@ class PipelineValidationTests(unittest.TestCase):
             source.return_value.export_collection_as_dataframe.return_value = cases("batch").drop(columns="continent")
             pipeline = TrainPipeline()
             with self.assertRaisesRegex(USvisaException, "Data validation failed.*continent"):
-                pipeline.run_pipeline()
+                pipeline.run_pipeline(input_csv_path=None)
             self.assertFalse(pipeline.data_validation_artifact.validation_status)
             self.assertIsNone(pipeline.data_validation_artifact.drift_report_file_path)
             self.assertIsNone(pipeline.data_transformation_artifact)
@@ -279,12 +280,23 @@ class PipelineValidationTests(unittest.TestCase):
             source.return_value.export_collection_as_dataframe.return_value = cases("batch")
             pipeline = TrainPipeline()
             with self.assertRaisesRegex(USvisaException, "Dataset drift detected"):
-                pipeline.run_pipeline()
+                pipeline.run_pipeline(input_csv_path=None)
             self.assertEqual(pipeline.data_validation_artifact.drift_report_file_path, "report.yaml")
             self.assertIsNone(pipeline.data_transformation_artifact)
             self.assertFalse(Path(pipeline.data_transformation_config.data_transformation_dir).exists())
             self.assertIsNone(pipeline.model_trainer_artifact)
             self.assertFalse(Path(pipeline.model_trainer_config.model_trainer_dir).exists())
+
+    def test_cli_defaults_to_bundled_csv_and_skips_credentials(self):
+        with patch("demo.load_dotenv") as dotenv, patch.object(TrainPipeline, "run_pipeline") as run, \
+                patch("builtins.print"):
+            main([])
+            run.assert_called_once_with(reference_file_path=None, input_csv_path=DEFAULT_TRAIN_CSV, publish=False)
+            dotenv.assert_not_called()
+            main(["--mongodb"])
+            dotenv.assert_called_once()
+            self.assertIsNone(run.call_args.kwargs["input_csv_path"])
+            self.assertFalse(run.call_args.kwargs["publish"])
 
     def test_cli_fails_without_printing_success(self):
         with patch("demo.load_dotenv"), \
@@ -300,7 +312,7 @@ class PipelineValidationTests(unittest.TestCase):
         ) as source, patch("demo.load_dotenv"), patch("builtins.print"):
             cases("previous").to_csv("reference.csv", index=False)
             source.return_value.export_collection_as_dataframe.return_value = cases("incoming")
-            main(["--reference", "reference.csv", "--no-publish"])
+            main(["--mongodb", "--reference", "reference.csv", "--no-publish"])
             reports = list(Path("artifact").glob("*/data_validation/drift_report/report.yaml"))
             self.assertEqual(len(reports), 1)
             data = read_yaml_file(reports[0])["data_drift"]["data"]

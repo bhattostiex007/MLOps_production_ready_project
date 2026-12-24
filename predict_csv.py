@@ -13,7 +13,7 @@ from us_visa.pipeline.prediction_pipeline import USvisaClassifier
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Predict visa case outcomes using US_VISA_MODEL_FILE or the registered S3 model."
+        description="Predict visa case outcomes with US_VISA_MODEL_FILE or the latest local trained model."
     )
     parser.add_argument("--csv", type=Path, required=True, help="CSV containing one or more cases.")
     args = parser.parse_args(argv)

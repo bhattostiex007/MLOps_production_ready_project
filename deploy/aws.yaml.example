@@ -1,21 +1,18 @@
-name: Test and deploy the visa predictor
+# Inactive reference for the former AWS deployment. Requires paid infrastructure.
+name: Manually deploy the visa predictor
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  PUBLIC_HOST: ${{ vars.PUBLIC_HOST || 'visalens.13-233-200-216.sslip.io' }}
+  PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
 
 concurrency:
   group: visa-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -46,7 +43,7 @@ jobs:
           bash -n deploy/smoke.sh
 
   check-host:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && vars.PUBLIC_HOST != ''
     needs: test
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 5

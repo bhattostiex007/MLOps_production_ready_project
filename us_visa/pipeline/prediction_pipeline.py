@@ -4,13 +4,17 @@ from dataclasses import dataclass, fields
 from datetime import date
 from math import isfinite
 from numbers import Real
+from pathlib import Path
 from threading import Lock
 from time import monotonic
 
 import numpy as np
 from pandas import DataFrame
 
-from us_visa.constants import TARGET_COLUMN
+from us_visa.constants import (
+    ARTIFACT_DIR, MODEL_FILE_NAME, MODEL_TRAINER_DIR_NAME, MODEL_TRAINER_TRAINED_MODEL_DIR,
+    PROJECT_ROOT, TARGET_COLUMN,
+)
 from us_visa.entity.config_entity import USvisaPredictorConfig
 from us_visa.entity.estimator import TargetValueMapping, USvisaModel
 from us_visa.entity.s3_estimator import USvisaEstimator
@@ -124,8 +128,25 @@ class USvisaData:
         return DataFrame(rows, index=dataframe.index)
 
 
+def load_local_model() -> USvisaModel:
+    """Load a trusted override or the last successful local fit. Exclude candidates."""
+    override = os.getenv("US_VISA_MODEL_FILE")
+    if override:
+        path = Path(override)
+    else:
+        pattern = f"*/{MODEL_TRAINER_DIR_NAME}/{MODEL_TRAINER_TRAINED_MODEL_DIR}/{MODEL_FILE_NAME}"
+        models = (file for file in (PROJECT_ROOT / ARTIFACT_DIR).glob(pattern) if file.is_file())
+        path = max(models, key=lambda file: file.stat().st_mtime_ns, default=None)
+    if path is None or not path.is_file():
+        raise ValueError("No local model found. Run python demo.py or set US_VISA_MODEL_FILE to a trusted model.")
+    model = load_object(str(path))
+    if not callable(getattr(model, "predict", None)):
+        raise ValueError("The local model must have a predict method. Check US_VISA_MODEL_FILE.")
+    return model
+
+
 class USvisaClassifier:
-    """Predict case labels with a pinned local model or a cached S3 model."""
+    """Use local models by default. Registry clients can explicitly request S3."""
 
     def __init__(self, prediction_pipeline_config: USvisaPredictorConfig | None = None,
                  *, snapshot: USvisaModel | None = None):
@@ -137,19 +158,17 @@ class USvisaClassifier:
 
     @classmethod
     def from_environment(cls) -> "USvisaClassifier":
-        """Use a trusted local file when configured, otherwise load from S3 on demand."""
-        path = os.getenv("US_VISA_MODEL_FILE")
-        if not path:
-            return cls()
+        """Pin a local model when starting the web app or the CSV command."""
+        return cls(snapshot=load_local_model())
 
-        model = load_object(path)
-        if not callable(getattr(model, "predict", None)):
-            raise ValueError("US_VISA_MODEL_FILE must contain a model with a predict method.")
-        return cls(snapshot=model)
-
-    def _get_estimator(self, refresh: bool = False) -> USvisaEstimator:
+    def _get_estimator(self, refresh: bool = False) -> USvisaModel | USvisaEstimator:
         config = self.prediction_pipeline_config
         with self._lock:
+            if self._snapshot is not None:
+                return self._snapshot
+            if not config.use_s3:
+                self._snapshot = load_local_model()
+                return self._snapshot
             if self._estimator is None:
                 self._estimator = USvisaEstimator(
                     bucket_name=config.model_bucket_name,
@@ -164,7 +183,7 @@ class USvisaClassifier:
 
     def refresh_model(self) -> None:
         """Check the registry immediately after a deployment."""
-        if self._snapshot is not None:
+        if self._snapshot is not None or not self.prediction_pipeline_config.use_s3:
             raise ValueError("A pinned model is replaced by deploying a new snapshot.")
         self._get_estimator(refresh=True)
 
@@ -172,7 +191,7 @@ class USvisaClassifier:
         """Return one numeric code per row for callers that need the original model output."""
         features = USvisaData.validate_dataframe(dataframe)
         try:
-            model = self._snapshot if self._snapshot is not None else self._get_estimator()
+            model = self._get_estimator()
             codes = np.asarray(model.predict(features))
             if codes.shape != (len(features),):
                 raise USvisaException("The model must return exactly one prediction per row.")

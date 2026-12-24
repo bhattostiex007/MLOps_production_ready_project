@@ -32,7 +32,7 @@ class DataIngestionConfig:
     collection_name: str = DATA_INGESTION_COLLECTION_NAME
     random_state: int = DATA_INGESTION_RANDOM_STATE
     training_pipeline_config: TrainingPipelineConfig = field(default_factory=TrainingPipelineConfig)
-    input_csv_path: str | None = None
+    input_csv_path: str | None = DEFAULT_TRAIN_CSV
 
     def __post_init__(self):
         if not self.data_ingestion_dir:
@@ -140,6 +140,7 @@ class USvisaPredictorConfig:
     model_file_path: str = MODEL_REGISTRY_KEY
     model_bucket_name: str = MODEL_BUCKET_NAME
     model_refresh_seconds: int = 300
+    use_s3: bool = False
 
     def __post_init__(self):
         if not isinstance(self.model_refresh_seconds, int) or self.model_refresh_seconds < 0:
